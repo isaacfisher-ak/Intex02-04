@@ -179,7 +179,9 @@
       // Login
       loginStep: 1,
       loginEmail: '',
-      loginRole: 'Admin',
+      loginError: '',
+      loginChallenge: '',
+      loginSubmitting: false,
 
       // Admin
       adminPage: 'crm',
@@ -188,7 +190,16 @@
       mobileSidebarOpen: false,
       expandedCrmIds: ['INQ-1001'],
 
-      auth: { isLoggedIn: false, name: 'Jordan Davis', initials: 'JD', email: 'admin@srca.org', role: 'Admin' },
+      auth: (() => {
+        const user = window.__STAFF_USER__;
+        return user ? {
+          isLoggedIn: true,
+          name: user.name || user.email,
+          initials: (user.name || user.email || 'S').split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase(),
+          email: user.email,
+          role: user.role || 'Staff',
+        } : { isLoggedIn: false, name: '', initials: '', email: '', role: '' };
+      })(),
       staffList: ['Jordan Davis', 'Sarah Jenkins', 'David Kera', 'Unassigned'],
 
       // CMS Live, Drafts & Version History
@@ -440,6 +451,7 @@
     function openLogin() {
       state.mode = 'login';
       state.loginStep = 1;
+      state.loginError = '';
       updateUrl('/login');
       updatePageTitle('login');
       render();
@@ -455,8 +467,11 @@
       render();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
-    function signOut() {
+    async function signOut() {
+      await fetch('/auth/logout', { method: 'POST' });
       state.auth.isLoggedIn = false;
+      state.auth.email = '';
+      state.auth.name = '';
       showToast('Signed out of SRCA Staff Portal.', 'info');
       goPublic('home');
     }
@@ -1007,31 +1022,37 @@
                   <div><label class="field-label">Email address</label><input id="l-email" type="email" required value="${esc(state.loginEmail)}" placeholder="name@srca.org" class="input" /></div>
                   <div><label class="field-label">Password</label><input id="l-pass" type="password" required placeholder="Enter password" class="input" /></div>
                   <div>
-                    <label class="field-label">Role (Demo RBAC)</label>
-                    <select id="l-role" class="select">
-                      <option value="Admin" ${state.loginRole==='Admin'?'selected':''}>Admin â€” Full access + CSV Export</option>
-                      <option value="Editor" ${state.loginRole==='Editor'?'selected':''}>Editor â€” Edit/publish content &amp; CRM</option>
-                      <option value="Viewer" ${state.loginRole==='Viewer'?'selected':''}>Viewer â€” Read-only access</option>
-                    </select>
+                    <p class="text-xs text-muted">Your access level is managed by your staff account.</p>
                   </div>
+                  ${state.loginError ? `<p class="text-xs" role="alert" style="color:#b42318;">${esc(state.loginError)}</p>` : ''}
                   <div class="flex justify-between items-center text-xs mt-1">
-                    <button type="button" onclick="fillDemoCreds()" style="background:none;border:none;color:var(--teal);font-weight:700;">Fill Demo Credentials</button>
                     <button type="button" onclick="goPublic('home')" style="background:none;border:none;color:var(--muted);">&larr; Public Site</button>
                   </div>
                   <button type="submit" class="btn btn-primary w-full mt-2" style="padding:11px;">Continue to MFA &rarr;</button>
+                </form>
+              ` : state.loginChallenge === 'NEW_PASSWORD_REQUIRED' ? `
+                <div class="text-center mb-4">
+                  <span class="badge badge-mint mb-2">Set your staff password</span>
+                  <h1 class="font-display text-xl font-bold text-forest">Create a new password</h1>
+                  <p class="text-xs text-muted mt-1">Your temporary password must be replaced before you can continue.</p>
+                </div>
+                <form onsubmit="handleLogin2(event)" class="flex flex-col gap-4">
+                  <div><label class="field-label" for="new-password">New password</label><input id="new-password" type="password" minlength="8" autocomplete="new-password" required class="input" /></div>
+                  ${state.loginError ? `<p class="text-xs" role="alert" style="color:#b42318;">${esc(state.loginError)}</p>` : ''}
+                  <button type="submit" class="btn btn-primary w-full">Set password</button>
                 </form>
               ` : `
                 <div class="text-center mb-4">
                   <span class="badge badge-mint mb-2">Step 2 of 2 &middot; Multi-Factor Auth</span>
                   <h1 class="font-display text-xl font-bold text-forest">Enter 6-digit code</h1>
-                  <p class="text-xs text-muted mt-1">Sent to <strong>${esc(state.loginEmail)}</strong></p>
+                  <p class="text-xs text-muted mt-1">Enter the six-digit code sent to <strong>${esc(state.loginEmail)}</strong>.</p>
                 </div>
                 <form onsubmit="handleLogin2(event)" class="flex flex-col gap-4">
                   <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:8px;">
                     ${[0,1,2,3,4,5].map((i) => `<input id="mfa-${i}" maxlength="1" inputmode="numeric" required oninput="if(this.value&&document.getElementById('mfa-${i+1}'))document.getElementById('mfa-${i+1}').focus()" class="input text-center font-display font-bold text-lg" style="height:46px;padding:0;" />`).join('')}
                   </div>
+                  ${state.loginError ? `<p class="text-xs" role="alert" style="color:#b42318;">${esc(state.loginError)}</p>` : ''}
                   <div class="flex justify-between text-xs">
-                    <button type="button" onclick="fillMfa()" style="background:none;border:none;color:var(--teal);font-weight:700;">Quick Fill 482910</button>
                     <button type="button" onclick="state.loginStep=1; render()" style="background:none;border:none;color:var(--muted);">&larr; Back</button>
                   </div>
                   <button type="submit" class="btn btn-primary w-full" style="padding:11px;">Verify &amp; Enter Portal</button>
@@ -1042,24 +1063,86 @@
         </div>
       `;
     }
-    function fillDemoCreds() {
-      document.getElementById('l-email').value = 'admin@srca.org';
-      document.getElementById('l-pass').value = 'SRCA-2026!';
-    }
-    function handleLogin1(e) {
+    async function handleLogin1(e) {
       e.preventDefault();
+      if (state.loginSubmitting) return;
+      state.loginSubmitting = true;
+      const submitButton = e.target.querySelector('button[type="submit"]');
+      if (submitButton) {
+        submitButton.disabled = true;
+        submitButton.textContent = 'Signing in…';
+      }
       state.loginEmail = document.getElementById('l-email').value.trim();
-      state.loginRole = document.getElementById('l-role').value;
-      state.loginStep = 2;
+      state.loginError = '';
+      try {
+        const response = await fetch('/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: state.loginEmail, password: document.getElementById('l-pass').value }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Sign-in failed.');
+        if (result.staff) return completeStaffSignIn(result.staff);
+        if (!['EMAIL_OTP', 'EMAIL_MFA', 'NEW_PASSWORD_REQUIRED'].includes(result.challenge)) {
+          throw new Error('This account needs a different Cognito challenge. Configure email MFA for the user pool.');
+        }
+        state.loginChallenge = result.challenge;
+        state.loginStep = 2;
+      } catch (error) {
+        state.loginError = error.message;
+      } finally {
+        state.loginSubmitting = false;
+      }
       render();
     }
-    function fillMfa() { '482910'.split('').forEach((d, i) => { const el = document.getElementById('mfa-' + i); if (el) el.value = d; }); }
-    function handleLogin2(e) {
+    async function handleLogin2(e) {
       e.preventDefault();
-      state.auth.isLoggedIn = true;
-      state.auth.email = state.loginEmail || 'admin@srca.org';
-      state.auth.role = state.loginRole;
-      showToast(`Signed in as ${state.auth.name} (${state.auth.role}).`, 'success');
+      if (state.loginSubmitting) return;
+      state.loginSubmitting = true;
+      const submitButton = e.target.querySelector('button[type="submit"]');
+      if (submitButton) {
+        submitButton.disabled = true;
+        submitButton.textContent = 'Verifying…';
+      }
+      state.loginError = '';
+      const code = state.loginChallenge === 'NEW_PASSWORD_REQUIRED'
+        ? ''
+        : [0, 1, 2, 3, 4, 5].map((i) => document.getElementById(`mfa-${i}`).value).join('');
+      try {
+        const response = await fetch('/auth/challenge', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code,
+            newPassword: state.loginChallenge === 'NEW_PASSWORD_REQUIRED' ? document.getElementById('new-password').value : '',
+          }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'The code was not accepted.');
+        if (result.challenge) {
+          state.loginChallenge = result.challenge;
+          state.loginError = '';
+          return render();
+        }
+        if (!result.staff) throw new Error('Cognito did not complete sign-in.');
+        completeStaffSignIn(result.staff);
+      } catch (error) {
+        state.loginError = error.message;
+      } finally {
+        state.loginSubmitting = false;
+      }
+      render();
+    }
+    function completeStaffSignIn(user) {
+      state.auth = {
+        isLoggedIn: true,
+        name: user.name || user.email,
+        initials: (user.name || user.email || 'S').split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase(),
+        email: user.email,
+        role: user.role || 'Staff',
+      };
+      state.loginStep = 1;
+      showToast(`Signed in as ${state.auth.name}.`, 'success');
       goAdmin('crm');
     }
 
@@ -1899,16 +1982,10 @@
       const root = document.getElementById('app');
       const mode = root.dataset.mode;
       const page = root.dataset.page;
-      if (mode === 'admin' && !state.auth.isLoggedIn) {
-        state.mode = 'login';
-        updateUrl('/login', true);
-        updatePageTitle('login');
-      } else {
-        state.mode = mode || 'public';
-        if (state.mode === 'public') state.publicPage = page || 'home';
-        if (state.mode === 'admin') state.adminPage = page || 'crm';
-        updatePageTitle(page || 'home');
-      }
+      state.mode = mode || 'public';
+      if (state.mode === 'public') state.publicPage = page || 'home';
+      if (state.mode === 'admin') state.adminPage = page || 'crm';
+      updatePageTitle(page || 'home');
       render();
     }
     window.addEventListener('popstate', restoreRouteFromUrl);
