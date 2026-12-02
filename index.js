@@ -25,6 +25,7 @@ app.locals.db = db;
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 const isProduction = process.env.NODE_ENV === 'production';
+if (isProduction) app.set('trust proxy', 1);
 const sessionSecret = process.env.SESSION_SECRET || (!isProduction && 'local-development-only-change-me');
 if (!sessionSecret) throw new Error('SESSION_SECRET must be set in production.');
 app.use(session({
@@ -36,6 +37,17 @@ app.use(session({
 }));
 app.use(express.json({ limit: '16kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
+app.get('/health', (req, res) => res.status(200).json({ status: 'ok' }));
+app.get('/health/db', async (req, res) => {
+  if (!db) return res.status(503).json({ status: 'not_configured' });
+  try {
+    await db.raw('select 1');
+    return res.status(200).json({ status: 'ok' });
+  } catch (error) {
+    console.error('Database connectivity check failed:', error.code || error.name);
+    return res.status(503).json({ status: 'unavailable' });
+  }
+});
 
 const cognitoRegion = process.env.COGNITO_REGION || process.env.AWS_REGION;
 const cognitoClientId = process.env.COGNITO_CLIENT_ID;
