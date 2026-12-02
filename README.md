@@ -1,1 +1,20 @@
 # Intex02-04
+
+## Run the app
+
+The Express app has one EJS view for each public page, the login page, and each
+admin page. These views share `views/partials/app-shell.ejs`. The existing
+interactive page rendering and demo state remain in `public/js/app.js`, and
+styles are in `public/css/styles.css`. The original `index.html` remains
+unchanged as a reference template.
+
+1. Install dependencies with `npm install`.
+2. Start the server with `npm start`.
+3. Open `http://localhost:3000`.
+
+The server uses the `PORT` environment variable when provided; otherwise it
+listens on port 3000.
+
+Public pages have their own routes (for example, `/businesses` and
+`/impact-map`). Admin routes are under `/admin`; visiting one while signed out
+shows the login page.
