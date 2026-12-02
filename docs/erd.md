@@ -133,6 +133,7 @@ erDiagram
     Projects {
         int Project_ID PK
         text Project_Name UK
+        text Project_Description
         int Pillar_ID FK
     }
 

@@ -6,6 +6,14 @@
         .replace(/&/g, '&amp;').replace(/</g, '&lt;')
         .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
+    function renderParagraphs(value, className = '', style = '') {
+      const paragraphs = String(value == null ? '' : value)
+        .split(/\r?\n\s*\r?\n/)
+        .filter((paragraph) => paragraph.trim())
+        .map((paragraph) => `<p class="rendered-paragraph">${paragraph.split(/\r?\n/).map(esc).join('<br>')}</p>`)
+        .join('');
+      return `<div class="rendered-paragraph-group ${esc(className)}" style="${esc(style)}">${paragraphs}</div>`;
+    }
     function deepClone(obj) { return JSON.parse(JSON.stringify(obj)); }
     function nowStamp() {
       const d = new Date();
@@ -60,121 +68,38 @@
     // =========================================================================
     // 2. CENTRALIZED STATE (LIVE PUBLIC CONTENT + DRAFTS + VERSION HISTORY)
     // =========================================================================
-    const initialLive = {
-      home: {
-        heroTitle: 'Empowering Communities Across the Solomon Islands',
-        heroSubtitle: 'Through education, clean water & shelter, and locally-run small businesses, we partner with Solomon Islanders to build lasting self-reliance.',
-        ctaText: 'Get Involved',
-        missionStatement: 'Solomon Rise & Care Association (SRCA) walks alongside local villages to expand classrooms, deliver clean water, and launch community-owned businesses.',
-        asOfDate: 'Dec 1, 2026',
-        pillarSummaries: {
-          Education: 'Equipping rural villages with solar-lit learning spaces, local teachers, and offline educational tools.',
-          'Basic Human Needs': 'Delivering clean gravity-fed water stations and cyclone-resilient shelter to underserved coastal communities.',
-          'Job Creation': 'Launching community-owned small businesses that hire and train local staff before transitioning to independent ownership.',
-        },
-        faqs: [
-          { q: 'How are headline impact numbers calculated?', a: 'Every counter on this page is calculated automatically from approved field entries recorded by SRCA staff in the Solomon Islands â€” never typed in manually.' },
-          { q: 'How does SRCAâ€™s job-creation model work?', a: 'We start small local businesses and hire community members first, teaching job and management skills before transitioning to independent ownership.' },
-          { q: 'How can universities or businesses partner with SRCA?', a: 'Visit Get Involved or our University Project Board to propose a partnership or apply for a milestone-funded student capstone project.' },
-        ],
-      },
-      about: {
-        history: 'Established in 2025 by a couple serving a mission in the Solomon Islands, Solomon Rise & Care Association (SRCA) has grown into a locally anchored charitable association employing ~115 staff across Guadalcanal, Malaita, and Western Province.',
-        legalStatus: 'Registered Non-Profit Charitable Association in the Solomon Islands with US donor partnership governance and annual independent financial review.',
-        board: [
-          { name: 'Mark & Lisa Bennett', role: 'Co-Founders & Board Chairs', bio: 'Founded SRCA in 2025 while serving in Honiara; lead donor stewardship and strategic governance.' },
-          { name: 'David Kera', role: 'Honiara Operations Director', bio: 'Oversees ~115 local staff, small business launches, and provincial field logistics.' },
-          { name: 'Sarah Jenkins', role: 'US Donor & Partner Relations', bio: 'Coordinates institutional funders, university capstone teams, and annual reporting.' },
-          { name: 'Mary Kolo', role: 'Clean Water & Field Lead', bio: 'Leads gravity-fed water engineering and village consent protocols across Malaita and Guadalcanal.' },
-        ],
-        partners: ['BYU Marriott Global Impact Lab', 'Pacific Horizon Foundation', 'Honiara Community Health', 'Pacific Skills Hub'],
-      },
-      work: {
-        pillars: {
-          Education: {
-            intro: 'Expanding access to quality primary education and solar-lit village classrooms across rural provinces.',
-            goals: ['Build 12 solar-lit village learning hubs by 2027', 'Train 35 local community teachers', 'Deploy offline literacy tablets in Pijin & English'],
-            projects: ['Malaita Village Learning Hub (642 students)', 'Isabel Coastal Classroom Expansion (Buala)'],
-          },
-          'Basic Human Needs': {
-            intro: 'Providing reliable gravity-fed clean drinking water and cyclone-resilient family shelter.',
-            goals: ['Maintain 50+ community water filtration stations', 'Ensure 100% quarterly water turbidity testing', 'Construct 25 cyclone-resistant family homes'],
-            projects: ['East Guadalcanal Clean Water Network (34 stations)', 'Western Province Rainwater & Shelter (19 stations)'],
-          },
-          'Job Creation': {
-            intro: 'Starting sustainable local businesses that hire community members and build lasting career skills.',
-            goals: ['Transition 3 SRCA startups to 100% self-sustaining revenue', 'Employ 80+ local community members', 'Provide bookkeeping & management mentorship'],
-            projects: ['Honiara Timber & Joinery', 'Solomon Fresh Ice & Cold Chain', 'Guadalcanal Market Gardens'],
-          },
-        },
-        stories: [
-          { id: 'ST-1', title: 'Learning Closer to Home', pillar: 'Education', description: 'A solar-lit village learning space in Malaita helps 140 children continue primary education locally.', theme: 'education', status: 'Published', consent: 'Recorded', consentDate: '2026-10-12', childGuardian: true, guardianName: 'Parent Council (Signed)' },
-          { id: 'ST-2', title: 'Clean Water, Stronger Community', pillar: 'Basic Human Needs', description: 'Gravity-fed filtration brings reliable safe drinking water to 320 residents in East Guadalcanal.', theme: 'water', status: 'Published', consent: 'Recorded', consentDate: '2026-11-02', childGuardian: false, guardianName: 'N/A' },
-          { id: 'ST-3', title: 'Building Skills Through Local Work', pillar: 'Job Creation', description: 'Honiara Timber & Joinery trains 18 young adults in carpentry, bookkeeping, and customer service.', theme: 'jobs', status: 'Published', consent: 'Recorded', consentDate: '2026-11-14', childGuardian: false, guardianName: 'N/A' },
-          { id: 'ST-4', title: 'A Safer Place to Call Home', pillar: 'Basic Human Needs', description: 'Families in Western Province complete cyclone-resistant timber homes with rainwater catchment.', theme: 'shelter', status: 'In review', consent: 'Pending', consentDate: 'â€”', childGuardian: true, guardianName: 'Awaiting guardian signature' },
-        ],
-      },
-      map: {
-        headline: 'Solomon Islands Impact Map',
-        intro: 'Every pin below is fed by approved field entries recorded by SRCA staff. Click any pin to inspect GPS coordinates and verified results.',
-      },
-      businesses: {
-        intro: 'Our job-creation model launches local small businesses and hires community members so they build lasting career and management skills.',
-        items: [
-          { id: 'BIZ-1', name: 'Honiara Timber & Joinery', description: 'Produces school desks, cyclone-resilient house framing, and local furniture.', employees: 24, startDate: 'Mar 2025', sustainabilityPct: 86, theme: 'jobs' },
-          { id: 'BIZ-2', name: 'Solomon Fresh Ice & Cold Chain', description: 'Solar-powered ice blocks helping coastal fishermen preserve daily catch for market.', employees: 16, startDate: 'Jul 2025', sustainabilityPct: 72, theme: 'water' },
-          { id: 'BIZ-3', name: 'Guadalcanal Market Gardens', description: 'Sustainable produce farm supplying fresh vegetables to Honiara schools and markets.', employees: 21, startDate: 'Nov 2025', sustainabilityPct: 61, theme: 'shelter' },
-        ],
-      },
-      accountability: {
-        intro: 'We publish transparent fund allocations, annual impact reports, and governance documents so donors and institutional funders can verify every dollar.',
-        totalHeadline: '$58,400',
-        allocations: [
-          { label: 'Education & Village Classrooms', amount: 19850 },
-          { label: 'Clean Water & Shelter Stations', amount: 18100 },
-          { label: 'Small Business Job Creation', amount: 15770 },
-          { label: 'Operations & Local Governance', amount: 4680 },
-        ],
-        docs: [
-          { title: '2026 Annual Impact Report (PDF)', updated: 'Nov 2026' },
-          { title: 'SRCA Governance & Board Charter', updated: 'Oct 2026' },
-          { title: 'Audited Financial Summary FY26', updated: 'Nov 2026' },
-        ],
-      },
-      involved: {
-        intro: 'Choose a partnership path below to pre-fill the inquiry form. Every submission routes directly into SRCAâ€™s CRM for rapid follow-up.',
-        pathways: [
-          { type: 'Donor', title: 'Donors & Funders', description: 'Fund clean water stations, village classrooms, or small business launches.', buttonLabel: 'Start Donor Inquiry' },
-          { type: 'University', title: 'Universities', description: 'Sponsor student capstone teams to solve real engineering & literacy challenges.', buttonLabel: 'Propose University Project' },
-          { type: 'Business', title: 'Businesses & NGOs', description: 'Partner with mentorship, equipment, or co-funded community initiatives.', buttonLabel: 'Partner as a Business' },
-        ],
-      },
-      university: {
-        intro: 'Open real-world problems for university student teams. Approved teams receive milestone-based funding with progress reports at each stage.',
-        projects: [
-          { id: 'UC-1', title: 'Low-Cost Solar Water Pump Telemetry', pillar: 'Basic Human Needs', funding: '$3,500', milestones: '3 milestones (Prototype, Field Test, Handoff)' },
-          { id: 'UC-2', title: 'Offline Pijin & English Literacy App', pillar: 'Education', funding: '$2,800', milestones: '3 milestones (UX, Offline Sync, Pilot)' },
-          { id: 'UC-3', title: 'Small Business Cashflow Ledger (SMS)', pillar: 'Job Creation', funding: '$2,200', milestones: '2 milestones (MVP, Honiara Training)' },
-        ],
-      },
-      contact: {
-        officeLocation: 'Mendana Ave, Honiara, Solomon Islands & Provo, UT (US Partner Office)',
-        footerTagline: 'Established in 2025. Serving communities across the Solomon Islands through education, clean water & shelter, and local job creation.',
-        contacts: [
-          { name: 'Sarah Jenkins', role: 'US Donor & Partner Relations', email: 'donors@srca.org', phone: '+1 (801) 555-0140' },
-          { name: 'David Kera', role: 'Honiara Operations Director', email: 'honiara@srca.org', phone: '+677 21904 (Solomon Islands)' },
-        ],
-      },
-    };
+    let impactMap = null;
+    const initialSiteContent = JSON.parse(document.getElementById('site-content-data').textContent);
+    const initialProjects = JSON.parse(document.getElementById('site-projects-data').textContent);
+    const initialAccountabilityData = JSON.parse(document.getElementById('accountability-data').textContent);
+    const initialLive = initialSiteContent.live;
+    const BUSINESS_PILLAR_ID = 3;
 
     const state = {
       mode: 'public', // 'public' | 'login' | 'admin'
+      fieldOfficerCount: null,
       publicPage: 'home',
       lastPublicPage: 'Home',
       activePillarTab: 'Education',
-      activeMapPinId: 'FE-101',
+      activeMapPinId: null,
       preselectedInquiryType: 'Donor',
       mobilePublicMenuOpen: false,
+      projects: initialProjects,
+      projectPhotoIndexes: {},
+      projectCatalog: [],
+      projectCatalogStatus: 'unloaded',
+      projectCatalogError: '',
+      availableProjectIds: Array.isArray(initialSiteContent.availableProjectIds)
+        ? initialSiteContent.availableProjectIds.map(Number)
+        : [...(initialLive.work.featuredProjectIds || [])],
+      projectWorkspace: [],
+      projectPillars: [],
+      projectPeople: [],
+      projectWorkspaceStatus: 'unloaded',
+      projectWorkspaceError: '',
+      projectPhotoPreviews: {},
+      projectFormValues: {},
+      accountabilityData: initialAccountabilityData,
 
       // Login
       loginStep: 1,
@@ -185,6 +110,7 @@
       adminPage: 'crm',
       editSiteExpanded: true,
       editWorkPillar: 'Education',
+      cmsTextSize: 'small',
       mobileSidebarOpen: false,
       expandedCrmIds: ['INQ-1001'],
 
@@ -193,20 +119,19 @@
 
       // CMS Live, Drafts & Version History
       live: deepClone(initialLive),
-      drafts: {},
-      hasDraft: {},
-      versionHistory: {
-        home: [{ ts: 'Nov 30, 2026 9:15 AM', by: 'Jordan Davis', note: 'Initial launch snapshot', data: deepClone(initialLive.home) }],
-      },
+      drafts: deepClone(initialSiteContent.drafts),
+      hasDraft: deepClone(initialSiteContent.hasDraft),
+      dirtyPages: {},
+      versionHistory: deepClone(initialSiteContent.versionHistory),
 
-      // Field Entries (Approved feed Public Home counters + Impact Map)
+      // Demo field entries remain in staff-only prototype tools.
       fieldEntries: [
-        { id: 'FE-101', project: 'Malaita Village Learning Hub', province: 'Malaita', pillar: 'Education', date: '2026-11-18', gps: '-8.9833, 160.9000', mapX: 372, mapY: 196, peopleServed: 642, waterStations: 0, startups: 0, employees: 14, note: 'Completed term 3 literacy assessments across 4 coastal villages.', recordedBy: 'David Kera', status: 'Approved', theme: 'education' },
-        { id: 'FE-102', project: 'East Guadalcanal Clean Water', province: 'Guadalcanal', pillar: 'Basic Human Needs', date: '2026-11-22', gps: '-9.4456, 159.9729', mapX: 295, mapY: 238, peopleServed: 355, waterStations: 34, startups: 0, employees: 9, note: 'All 34 gravity-fed filtration stations passing turbidity tests.', recordedBy: 'Mary Kolo', status: 'Approved', theme: 'water' },
-        { id: 'FE-103', project: 'Western Province Water & Shelter', province: 'Western Province', pillar: 'Basic Human Needs', date: '2026-11-25', gps: '-8.1000, 156.8500', mapX: 156, mapY: 166, peopleServed: 0, waterStations: 19, startups: 0, employees: 12, note: '19 rainwater catchment & filtration stations verified operational.', recordedBy: 'Mary Kolo', status: 'Approved', theme: 'shelter' },
-        { id: 'FE-104', project: 'Honiara Social Startups Cluster', province: 'Guadalcanal (Honiara)', pillar: 'Job Creation', date: '2026-11-28', gps: '-9.4333, 159.9500', mapX: 274, mapY: 229, peopleServed: 0, waterStations: 0, startups: 3, employees: 61, note: '3 active SRCA startups employing 61 local community members.', recordedBy: 'David Kera', status: 'Approved', theme: 'jobs' },
-        { id: 'FE-105', project: 'Isabel Coastal Classroom Expansion', province: 'Isabel', pillar: 'Education', date: '2026-11-30', gps: '-8.0500, 159.1500', mapX: 248, mapY: 142, peopleServed: 85, waterStations: 0, startups: 0, employees: 4, note: 'New solar classroom opened in Buala; 85 children enrolled with signed guardian consent.', recordedBy: 'David Kera', status: 'Pending', theme: 'education' },
-        { id: 'FE-106', project: 'Makira Clean Water Catchment', province: 'Makira', pillar: 'Basic Human Needs', date: '2026-12-01', gps: '-10.4500, 161.9000', mapX: 432, mapY: 292, peopleServed: 0, waterStations: 4, startups: 0, employees: 6, note: 'Installed 4 new village water stations near Kirakira.', recordedBy: 'Mary Kolo', status: 'Pending', theme: 'water' },
+        { id: 'FE-101', project: 'Malaita Village Learning Hub', province: 'Malaita', pillar: 'Education', date: '2026-11-18', gps: '-8.9833, 160.9000', peopleServed: 642, waterStations: 0, startups: 0, employees: 14, note: 'Completed term 3 literacy assessments across 4 coastal villages.', recordedBy: 'David Kera', status: 'Approved', theme: 'education' },
+        { id: 'FE-102', project: 'East Guadalcanal Clean Water', province: 'Guadalcanal', pillar: 'Basic Human Needs', date: '2026-11-22', gps: '-9.4456, 159.9729', peopleServed: 355, waterStations: 34, startups: 0, employees: 9, note: 'All 34 gravity-fed filtration stations passing turbidity tests.', recordedBy: 'Mary Kolo', status: 'Approved', theme: 'water' },
+        { id: 'FE-103', project: 'Western Province Water & Shelter', province: 'Western Province', pillar: 'Basic Human Needs', date: '2026-11-25', gps: '-8.1000, 156.8500', peopleServed: 0, waterStations: 19, startups: 0, employees: 12, note: '19 rainwater catchment & filtration stations verified operational.', recordedBy: 'Mary Kolo', status: 'Approved', theme: 'shelter' },
+        { id: 'FE-104', project: 'Honiara Social Startups Cluster', province: 'Guadalcanal (Honiara)', pillar: 'Job Creation', date: '2026-11-28', gps: '-9.4333, 159.9500', peopleServed: 0, waterStations: 0, startups: 3, employees: 61, note: '3 active SRCA startups employing 61 local community members.', recordedBy: 'David Kera', status: 'Approved', theme: 'jobs' },
+        { id: 'FE-105', project: 'Isabel Coastal Classroom Expansion', province: 'Isabel', pillar: 'Education', date: '2026-11-30', gps: '-8.0500, 159.1500', peopleServed: 85, waterStations: 0, startups: 0, employees: 4, note: 'New solar classroom opened in Buala; 85 children enrolled with signed guardian consent.', recordedBy: 'David Kera', status: 'Pending', theme: 'education' },
+        { id: 'FE-106', project: 'Makira Clean Water Catchment', province: 'Makira', pillar: 'Basic Human Needs', date: '2026-12-01', gps: '-10.4500, 161.9000', peopleServed: 0, waterStations: 4, startups: 0, employees: 6, note: 'Installed 4 new village water stations near Kirakira.', recordedBy: 'Mary Kolo', status: 'Pending', theme: 'water' },
       ],
 
       // CRM
@@ -277,34 +202,376 @@
     // Helper to get or initialize a page's editable draft
     function getDraft(pageKey) {
       if (!state.drafts[pageKey]) state.drafts[pageKey] = deepClone(state.live[pageKey]);
+      if (pageKey === 'work' && !Array.isArray(state.drafts.work.featuredProjectIds)) {
+        state.drafts.work.featuredProjectIds = [...(state.live.work.featuredProjectIds || [])];
+      }
       return state.drafts[pageKey];
     }
-    function markDraft(pageKey) {
-      state.hasDraft[pageKey] = true;
+    function getPublishedProjects() {
+      const featuredProjectIds = state.live.work.featuredProjectIds;
+      const publishedIds = new Set((Array.isArray(featuredProjectIds) ? featuredProjectIds : [])
+        .map(Number)
+        .filter(Number.isSafeInteger));
+      return state.projects.filter((project) => publishedIds.has(Number(project.projectId)));
     }
-    function saveDraftAction(pageKey) {
-      getDraft(pageKey);
-      state.hasDraft[pageKey] = true;
-      showToast('Saved as Draft (not yet visible on the public site).', 'info');
-      render();
+    async function loadProjectCatalog(forceRefresh = false) {
+      if (state.projectCatalogStatus === 'loading' || (state.projectCatalogStatus === 'loaded' && !forceRefresh)) return;
+      state.projectCatalogStatus = 'loading';
+      state.projectCatalogError = '';
+      try {
+        const response = await fetch('/api/site-projects', {
+          headers: { 'X-Demo-Role': state.auth.role },
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `Request failed (${response.status}).`);
+        if (!Array.isArray(result.projects)) throw new Error('The project list response was invalid.');
+        state.projectCatalog = result.projects;
+        state.projectCatalogStatus = 'loaded';
+        if (state.mode === 'admin' && state.adminPage === 'edit-work') render();
+      } catch (error) {
+        state.projectCatalogStatus = 'error';
+        state.projectCatalogError = error.message;
+        showToast(`Could not load projects: ${error.message}`, 'error');
+        if (state.mode === 'admin' && state.adminPage === 'edit-work') render();
+      }
     }
-    function publishPageAction(pageKey, label) {
-      const draft = getDraft(pageKey);
-      if (!state.versionHistory[pageKey]) state.versionHistory[pageKey] = [];
-      state.versionHistory[pageKey].unshift({
-        ts: nowStamp(),
-        by: state.auth.name,
-        note: 'Published update to ' + label,
-        data: deepClone(state.live[pageKey]),
+    function clearProjectPhotoPreviews() {
+      Object.values(state.projectPhotoPreviews).forEach((preview) => {
+        if (preview.url) URL.revokeObjectURL(preview.url);
       });
-      state.live[pageKey] = deepClone(draft);
-      state.hasDraft[pageKey] = false;
-      showToast(label + ' published live!', 'success');
-      render();
+      state.projectPhotoPreviews = {};
+    }
+    function sumProjectEntryMetric(entries, field) {
+      const values = entries
+        .map((entry) => entry[field])
+        .filter((value) => value !== null && value !== undefined && value !== '');
+      return values.length ? values.reduce((total, value) => total + Number(value), 0) : null;
+    }
+    function syncPublicProjectsFromWorkspace() {
+      const publishedIds = new Set((state.live.work.featuredProjectIds || []).map(Number));
+      const availableIds = new Set(state.availableProjectIds);
+      state.projects = state.projectWorkspace
+        .filter((project) => availableIds.has(project.projectId) && publishedIds.has(project.projectId))
+        .map((project) => {
+          const latest = project.entries[0] || {};
+          const coordinates = typeof latest.locationGps === 'string'
+            ? latest.locationGps.split(',').map((coordinate) => Number(coordinate.trim()))
+            : [];
+          const hasCoordinates = coordinates.length === 2 && Number.isFinite(coordinates[0]) &&
+            Number.isFinite(coordinates[1]) && coordinates[0] >= -90 && coordinates[0] <= 90 &&
+            coordinates[1] >= -180 && coordinates[1] <= 180;
+          return {
+            projectId: project.projectId,
+            projectName: project.projectName,
+            projectDescription: project.projectDescription,
+            pillarId: project.pillarId,
+            pillarName: project.pillarName,
+            entryTimestamp: latest.entryTimestamp || null,
+            entryType: latest.entryType || null,
+            gps: hasCoordinates ? latest.locationGps.trim() : null,
+            latitude: hasCoordinates ? coordinates[0] : null,
+            longitude: hasCoordinates ? coordinates[1] : null,
+            peopleServed: sumProjectEntryMetric(project.entries, 'peopleServed'),
+            employees: sumProjectEntryMetric(project.entries, 'employees'),
+            hours: sumProjectEntryMetric(project.entries, 'hours'),
+            monthlyRevenue: sumProjectEntryMetric(project.entries, 'monthlyRevenue'),
+            photos: project.entries.flatMap((entry) => entry.photos)
+              .filter((photo) => photo.allConsentRecorded && photo.reviewStatus.toLowerCase() === 'approved' && photo.hasLocalImage)
+              .map((photo) => `/project-photos/${project.projectId}/${photo.photoId}`),
+          };
+        });
+      state.accountabilityData.allocations = state.accountabilityData.allocations.map((allocation) => {
+        const project = state.projectWorkspace.find((candidate) => candidate.projectId === allocation.projectId);
+        return project
+          ? { ...allocation, projectName: project.projectName, projectDescription: project.projectDescription }
+          : allocation;
+      });
+    }
+    async function loadProjectWorkspace(forceRefresh = false) {
+      if (state.auth.role !== 'Admin') return;
+      if (state.projectWorkspaceStatus === 'loading' ||
+          (state.projectWorkspaceStatus === 'loaded' && !forceRefresh)) return;
+      const hadLoadedWorkspace = state.projectWorkspaceStatus === 'loaded';
+      state.projectWorkspaceStatus = 'loading';
+      state.projectWorkspaceError = '';
+      if (!hadLoadedWorkspace && state.mode === 'admin' && state.adminPage === 'field') render();
+
+      try {
+        const response = await fetch('/api/admin/project-workspace', {
+          headers: { 'X-Demo-Role': state.auth.role },
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `Request failed (${response.status}).`);
+        if (!Array.isArray(result.projects) || !Array.isArray(result.pillars) ||
+            !Array.isArray(result.people) || !Array.isArray(result.availableProjectIds)) {
+          throw new Error('The project workspace response was invalid.');
+        }
+
+        state.projectWorkspace = result.projects;
+        state.projectPillars = result.pillars;
+        state.projectPeople = result.people;
+        state.availableProjectIds = result.availableProjectIds;
+        const photos = result.projects.flatMap((project) =>
+          project.entries.flatMap((entry) => entry.photos));
+        const previewEntries = await Promise.all(photos.filter((photo) => photo.hasLocalImage).map(async (photo) => {
+          try {
+            const imageResponse = await fetch(`/api/admin/photos/${Number(photo.photoId)}/image`, {
+              headers: { 'X-Demo-Role': state.auth.role },
+            });
+            if (!imageResponse.ok) return [photo.photoId, { error: 'No local image preview is available.' }];
+            return [photo.photoId, { url: URL.createObjectURL(await imageResponse.blob()), error: '' }];
+          } catch (error) {
+            return [photo.photoId, { error: 'Could not load the local image preview.' }];
+          }
+        }));
+        Object.values(state.projectPhotoPreviews).forEach((preview) => {
+          if (preview.url) URL.revokeObjectURL(preview.url);
+        });
+        state.projectPhotoPreviews = Object.fromEntries(previewEntries);
+        state.projectWorkspaceStatus = 'loaded';
+        syncPublicProjectsFromWorkspace();
+        if (state.mode === 'admin' && state.adminPage === 'field') render(hadLoadedWorkspace);
+      } catch (error) {
+        if (hadLoadedWorkspace) {
+          state.projectWorkspaceStatus = 'loaded';
+          showToast(`Could not refresh project records: ${error.message}`, 'error');
+        } else {
+          state.projectWorkspaceStatus = 'error';
+          state.projectWorkspaceError = error.message;
+          if (state.mode === 'admin' && state.adminPage === 'field') render();
+        }
+      }
+    }
+    async function requestProjectWorkspaceChange(url, method, body) {
+      const response = await fetch(url, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Demo-Role': state.auth.role,
+        },
+        body: JSON.stringify(body),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || `Request failed (${response.status}).`);
+      return result;
+    }
+    function getProjectEntryUpdate(entryId) {
+      const timestamp = document.getElementById(`entry-timestamp-${entryId}`).value;
+      return {
+        entryTimestamp: timestamp ? new Date(timestamp).toISOString() : null,
+        entryType: document.getElementById(`entry-type-${entryId}`).value,
+        locationGps: document.getElementById(`entry-gps-${entryId}`).value,
+        peopleServed: document.getElementById(`entry-people-${entryId}`).value,
+        employees: document.getElementById(`entry-employees-${entryId}`).value,
+        hours: document.getElementById(`entry-hours-${entryId}`).value,
+        monthlyRevenue: document.getElementById(`entry-revenue-${entryId}`).value,
+        note: document.getElementById(`entry-note-${entryId}`).value,
+      };
+    }
+    function projectEntryFormIds(entryId) {
+      return [
+        `entry-timestamp-${entryId}`, `entry-type-${entryId}`, `entry-gps-${entryId}`,
+        `entry-people-${entryId}`, `entry-employees-${entryId}`, `entry-hours-${entryId}`,
+        `entry-revenue-${entryId}`, `entry-note-${entryId}`,
+      ];
+    }
+    async function saveProjectRecord(projectId) {
+      try {
+        const project = state.projectWorkspace.find((candidate) => candidate.projectId === Number(projectId));
+        if (!project) throw new Error('Project details are no longer available. Refresh the workspace and try again.');
+        const entries = project.entries.map((entry) => ({
+          entryId: entry.entryId,
+          ...getProjectEntryUpdate(entry.entryId),
+        }));
+        await requestProjectWorkspaceChange(`/api/admin/projects/${Number(projectId)}/workspace`, 'PATCH', {
+          projectName: document.getElementById(`project-name-${projectId}`).value,
+          projectDescription: document.getElementById(`project-description-${projectId}`).value,
+          pillarId: Number(document.getElementById(`project-pillar-${projectId}`).value),
+          entries,
+        });
+        clearProjectFormValues([
+          `project-name-${projectId}`,
+          `project-description-${projectId}`,
+          `project-pillar-${projectId}`,
+          ...project.entries.flatMap((entry) => projectEntryFormIds(entry.entryId)),
+        ]);
+        showToast(`Project details and ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'} saved.`, 'success');
+        state.projectCatalogStatus = 'unloaded';
+        await loadProjectWorkspace(true);
+      } catch (error) {
+        showToast(`Could not save project: ${error.message}`, 'error');
+      }
+    }
+    async function setProjectAvailability(projectId, available) {
+      try {
+        const result = await requestProjectWorkspaceChange(`/api/admin/projects/${Number(projectId)}/availability`, 'PATCH', { available });
+        state.availableProjectIds = result.availableProjectIds;
+        const project = state.projectWorkspace.find((item) => item.projectId === Number(projectId));
+        if (project) project.availableForPublish = available;
+        const badge = document.getElementById(`project-availability-badge-${projectId}`);
+        if (badge) {
+          badge.className = `badge ${available ? 'badge-mint' : 'badge-gray'}`;
+          badge.textContent = available ? 'Available to publish' : 'Not available to publish';
+        }
+        syncPublicProjectsFromWorkspace();
+        state.projectCatalogStatus = 'unloaded';
+        showToast(available ? 'Project is now available to publish.' : 'Project is no longer available to publish.', 'success');
+      } catch (error) {
+        showToast(`Could not update project availability: ${error.message}`, 'error');
+        render();
+      }
+    }
+    async function saveProjectEntry(entryId) {
+      try {
+        await requestProjectWorkspaceChange(`/api/admin/project-entries/${Number(entryId)}`, 'PATCH', {
+          ...getProjectEntryUpdate(entryId),
+        });
+        clearProjectFormValues(projectEntryFormIds(entryId));
+        showToast('Project entry saved.', 'success');
+        await loadProjectWorkspace(true);
+      } catch (error) {
+        showToast(`Could not save project entry: ${error.message}`, 'error');
+      }
+    }
+    async function setPhotoConsentSummary(photoId, allConsentRecorded) {
+      try {
+        await requestProjectWorkspaceChange(`/api/admin/photos/${Number(photoId)}/consent-summary`, 'PATCH', { allConsentRecorded });
+        showToast(allConsentRecorded ? 'Photo consent marked recorded.' : 'Photo consent flag cleared; any approval was revoked.', 'success');
+        await loadProjectWorkspace(true);
+      } catch (error) {
+        showToast(`Could not update photo consent: ${error.message}`, 'error');
+        render();
+      }
+    }
+    async function addPhotoConsent(event, photoId) {
+      event.preventDefault();
+      try {
+        await requestProjectWorkspaceChange(`/api/admin/photos/${Number(photoId)}/consents`, 'POST', {
+          personId: Number(document.getElementById(`consent-person-${photoId}`).value),
+          consentGivenBy: document.getElementById(`consent-giver-${photoId}`).value,
+          consentDate: document.getElementById(`consent-date-${photoId}`).value,
+          guardianName: document.getElementById(`consent-guardian-${photoId}`).value,
+        });
+        clearProjectFormValues([
+          `consent-person-${photoId}`, `consent-giver-${photoId}`,
+          `consent-date-${photoId}`, `consent-guardian-${photoId}`,
+        ]);
+        showToast('Individual consent record added. Verify the complete consent set before marking the photo cleared.', 'success');
+        await loadProjectWorkspace(true);
+      } catch (error) {
+        showToast(`Could not add consent record: ${error.message}`, 'error');
+      }
+    }
+    async function savePhotoConsent(photoId, consentId) {
+      try {
+        await requestProjectWorkspaceChange(`/api/admin/photos/${Number(photoId)}/consents/${Number(consentId)}`, 'PATCH', {
+          consentGivenBy: document.getElementById(`consent-giver-${consentId}`).value,
+          consentDate: document.getElementById(`consent-date-${consentId}`).value,
+          guardianName: document.getElementById(`consent-guardian-${consentId}`).value,
+        });
+        clearProjectFormValues([
+          `consent-giver-${consentId}`, `consent-date-${consentId}`, `consent-guardian-${consentId}`,
+        ]);
+        showToast('Individual consent record saved; verify the photo consent flag before approval.', 'success');
+        await loadProjectWorkspace(true);
+      } catch (error) {
+        showToast(`Could not save consent record: ${error.message}`, 'error');
+      }
+    }
+    async function deletePhotoConsent(photoId, consentId) {
+      if (!window.confirm('Delete this individual consent record? The photo will need a fresh consent review.')) return;
+      try {
+        await requestProjectWorkspaceChange(`/api/admin/photos/${Number(photoId)}/consents/${Number(consentId)}`, 'DELETE', {});
+        showToast('Consent record deleted; photo consent has been cleared.', 'success');
+        await loadProjectWorkspace(true);
+      } catch (error) {
+        showToast(`Could not delete consent record: ${error.message}`, 'error');
+      }
+    }
+    async function reviewProjectPhoto(photoId, status) {
+      if (state.auth.role !== 'Admin') {
+        showToast('Only Admins can update photo review status.', 'error');
+        return;
+      }
+      if (status === 'Approved' && !window.confirm('Approve this photo for public use once the project is published?')) return;
+      try {
+        const result = await requestProjectWorkspaceChange(`/api/admin/photos/${Number(photoId)}/review`, 'POST', { status });
+        showToast(`Photo ${result.photoId} marked ${result.reviewStatus}.`, 'success');
+        await loadProjectWorkspace(true);
+      } catch (error) {
+        showToast(`Could not update photo review: ${error.message}`, 'error');
+      }
+    }
+    function canEditSiteContent() {
+      return state.auth.role === 'Admin' || state.auth.role === 'Editor';
+    }
+    function canApproveSiteDrafts() {
+      return state.auth.role === 'Admin';
+    }
+    function markDraft(pageKey) {
+      state.dirtyPages[pageKey] = true;
+    }
+    async function requestSiteContentChange(url, body) {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || `Request failed (${response.status}).`);
+      return result;
+    }
+    async function saveDraftAction(pageKey) {
+      if (!canEditSiteContent()) {
+        showToast('You do not have permission to edit site content.', 'error');
+        return;
+      }
+      try {
+        const result = await requestSiteContentChange(`/api/site-content/${encodeURIComponent(pageKey)}/draft`, {
+          role: state.auth.role,
+          draft: getDraft(pageKey),
+        });
+        state.drafts[pageKey] = deepClone(result.draft);
+        state.hasDraft[pageKey] = true;
+        state.dirtyPages[pageKey] = false;
+        showToast('Draft saved for Admin approval. It is not visible on the public site.', 'info');
+        render();
+      } catch (error) {
+        showToast(`Could not save draft: ${error.message}`, 'error');
+      }
+    }
+    async function publishPageAction(pageKey, label) {
+      if (!canApproveSiteDrafts()) {
+        showToast('Only an Admin can approve and publish site drafts.', 'error');
+        return;
+      }
+      if (state.dirtyPages[pageKey]) {
+        showToast('Save your latest edits as a draft before approving.', 'error');
+        return;
+      }
+      if (!state.hasDraft[pageKey]) {
+        showToast('There is no draft to approve. Save a draft first.', 'error');
+        return;
+      }
+      try {
+        const result = await requestSiteContentChange(`/api/site-content/${encodeURIComponent(pageKey)}/publish`, {
+          role: state.auth.role,
+          by: state.auth.name,
+        });
+        state.live[pageKey] = deepClone(result.live);
+        delete state.drafts[pageKey];
+        state.hasDraft[pageKey] = false;
+        state.dirtyPages[pageKey] = false;
+        state.versionHistory[pageKey] = deepClone(result.versionHistory);
+        showToast(label + ' approved and published!', 'success');
+        render();
+      } catch (error) {
+        showToast(`Could not publish draft: ${error.message}`, 'error');
+      }
     }
     function openVersionHistory(pageKey, label) {
       const hist = state.versionHistory[pageKey] || [];
-      const canEdit = state.auth.role !== 'Viewer';
+      const canRestore = canApproveSiteDrafts();
       openModal(`
         <div class="modal-header">
           <h3 class="font-display font-bold">Version History â€” ${esc(label)}</h3>
@@ -319,7 +586,7 @@
                     <div class="font-bold text-forest text-sm">${esc(h.ts)}</div>
                     <div class="text-xs text-muted">${esc(h.note)} &middot; by ${esc(h.by)}</div>
                   </div>
-                  ${canEdit ? `<button onclick="restoreSnapshot('${pageKey}', ${i}, '${esc(label)}')" class="btn btn-outline btn-sm">Restore</button>` : ''}
+                  ${canRestore ? `<button onclick="restoreSnapshot('${pageKey}', ${i}, '${esc(label)}')" class="btn btn-outline btn-sm">Restore</button>` : ''}
                 </div>
               `).join('')}
             </div>
@@ -327,15 +594,29 @@
         </div>
       `);
     }
-    function restoreSnapshot(pageKey, idx, label) {
+    async function restoreSnapshot(pageKey, idx, label) {
+      if (!canApproveSiteDrafts()) {
+        showToast('Only an Admin can restore a published version.', 'error');
+        return;
+      }
       const snap = (state.versionHistory[pageKey] || [])[idx];
       if (!snap) return;
-      state.live[pageKey] = deepClone(snap.data);
-      state.drafts[pageKey] = deepClone(snap.data);
-      state.hasDraft[pageKey] = false;
-      closeModal();
-      showToast(`Restored ${label} to snapshot from ${snap.ts}.`, 'success');
-      render();
+      try {
+        const result = await requestSiteContentChange(`/api/site-content/${encodeURIComponent(pageKey)}/restore`, {
+          role: state.auth.role,
+          index: idx,
+        });
+        state.live[pageKey] = deepClone(result.live);
+        delete state.drafts[pageKey];
+        state.hasDraft[pageKey] = false;
+        state.dirtyPages[pageKey] = false;
+        state.versionHistory[pageKey] = deepClone(result.versionHistory);
+        closeModal();
+        showToast(`Restored ${label} to snapshot from ${snap.ts}.`, 'success');
+        render();
+      } catch (error) {
+        showToast(`Could not restore version: ${error.message}`, 'error');
+      }
     }
 
     function getLiveMetrics() {
@@ -423,6 +704,7 @@
     }
 
     function goPublic(page = 'home', opts = {}) {
+      if (state.mode === 'admin' && state.adminPage === 'field') clearProjectPhotoPreviews();
       if (state.mode === 'public' && state.publicPage !== page) {
         const found = PUBLIC_PAGES.find(([id]) => id === state.publicPage);
         if (found) state.lastPublicPage = found[1];
@@ -447,6 +729,7 @@
     }
     function goAdmin(page = 'crm') {
       if (!state.auth.isLoggedIn) { openLogin(); return; }
+      if (state.adminPage === 'field' && page !== 'field') clearProjectPhotoPreviews();
       state.mode = 'admin';
       state.adminPage = page;
       updateUrl(ADMIN_PATHS[page] || ADMIN_PATHS.crm);
@@ -454,6 +737,8 @@
       state.mobileSidebarOpen = false;
       render();
       window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (page === 'edit-work') loadProjectCatalog();
+      if (page === 'field') loadProjectWorkspace();
     }
     function signOut() {
       state.auth.isLoggedIn = false;
@@ -463,6 +748,10 @@
     function restoreRouteFromUrl() {
       const route = ROUTES_BY_PATH[window.location.pathname];
       if (!route) return;
+      if (state.mode === 'admin' && state.adminPage === 'field' &&
+          !(route.mode === 'admin' && route.page === 'field')) {
+        clearProjectPhotoPreviews();
+      }
       if (route.mode === 'admin' && !state.auth.isLoggedIn) {
         state.mode = 'login';
         state.loginStep = 1;
@@ -476,6 +765,8 @@
         updatePageTitle(route.page);
       }
       render();
+      if (state.mode === 'admin' && state.adminPage === 'edit-work') loadProjectCatalog();
+      if (state.mode === 'admin' && state.adminPage === 'field') loadProjectWorkspace();
     }
     function openModal(html) {
       document.getElementById('modal-panel').innerHTML = html;
@@ -532,7 +823,7 @@
         <footer style="background:#0A3325;color:rgba(255,255,255,0.85);margin-top:48px;">
           <div class="container" style="padding:44px 20px;">
             <div class="grid grid-3">
-              <div>${logoSVG(true, false)}<p class="text-xs mt-3" style="color:#D5E4DD;max-width:300px;">${esc(state.live.contact.footerTagline)}</p></div>
+              <div>${logoSVG(true, false)}${renderParagraphs(state.live.contact.footerTagline, 'text-xs mt-3', 'color:#D5E4DD;max-width:300px;')}</div>
               <div class="flex flex-col gap-2 text-sm">
                 <div class="font-display font-bold text-xs uppercase" style="color:#fff;">Explore</div>
                 <button onclick="goPublic('about')" style="background:none;border:none;color:#D5E4DD;text-align:left;">About SRCA</button>
@@ -560,7 +851,7 @@
           <div class="container" style="position:relative;z-index:2;">
             <div class="text-xs font-bold uppercase" style="color:#FBBF24;">${esc(eyebrow)}</div>
             <h1 class="font-display mt-2" style="font-size:clamp(26px,4vw,40px);font-weight:800;max-width:740px;">${esc(title)}</h1>
-            <p class="mt-2" style="color:#EBF4F0;max-width:660px;font-size:15px;">${esc(subtitle)}</p>
+            ${renderParagraphs(subtitle, 'mt-2', 'color:#EBF4F0;max-width:660px;font-size:15px;')}
           </div>
         </section>
       `;
@@ -568,19 +859,15 @@
 
     function renderPubHome() {
       const h = state.live.home;
-      const m = getLiveMetrics();
-      const cards = [
-        { title: 'Education', val: m.childrenEducated, label: 'Children Educated', desc: h.pillarSummaries.Education, theme: 'education', act: "goPublic('work',{pillar:'Education'})" },
-        { title: 'Basic Human Needs', val: m.waterStations, label: 'Water Stations', desc: h.pillarSummaries['Basic Human Needs'], theme: 'water', act: "goPublic('work',{pillar:'Basic Human Needs'})" },
-        { title: 'Job Creation', val: m.smallStartups, label: 'Small Startups', desc: h.pillarSummaries['Job Creation'], theme: 'jobs', act: "goPublic('businesses')" },
-      ];
+      const projects = getPublishedProjects();
+      const pillars = [...new Set(projects.map((project) => project.pillarName))];
       return `
         <section class="hero-band">
           ${waveSVG('position:absolute;right:0;top:10px;width:440px;opacity:0.16;pointer-events:none;')}
           <div class="container" style="position:relative;z-index:2;">
-            <span class="badge" style="background:rgba(255,255,255,0.12);color:#FBBF24;border:1px solid rgba(255,255,255,0.2);margin-bottom:14px;">Solomon Islands &middot; Established 2025 &middot; ~115 Local Staff</span>
+            <span class="badge" style="background:rgba(255,255,255,0.12);color:#FBBF24;border:1px solid rgba(255,255,255,0.2);margin-bottom:14px;">Solomon Islands &middot; Established 2025 &middot; ${state.fieldOfficerCount} Local Staff</span>
             <h1 class="font-display" style="font-size:clamp(30px,5vw,50px);font-weight:800;line-height:1.1;max-width:780px;">${esc(h.heroTitle)}</h1>
-            <p class="mt-4" style="font-size:16px;color:#EBF4F0;max-width:640px;">${esc(h.heroSubtitle)}</p>
+            ${renderParagraphs(h.heroSubtitle, 'mt-4', 'font-size:16px;color:#EBF4F0;max-width:640px;')}
             <div class="flex flex-wrap gap-3 mt-6">
               <button onclick="goPublic('involved')" class="btn btn-gold" style="padding:12px 24px;font-size:14px;">${esc(h.ctaText)} &rarr;</button>
               <button onclick="goPublic('map')" class="btn" style="background:rgba(255,255,255,0.14);color:#fff;border:1px solid rgba(255,255,255,0.28);padding:12px 22px;font-size:14px;">Explore Impact Map</button>
@@ -591,36 +878,38 @@
         <section class="container" style="padding-top:44px;">
           <div class="card-mint mb-6">
             <div class="text-xs font-bold uppercase text-teal">Our Mission</div>
-            <p class="font-display font-bold text-forest text-base mt-1">${esc(h.missionStatement)}</p>
+            ${renderParagraphs(h.missionStatement, 'font-display font-bold text-forest text-base mt-1')}
           </div>
           <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <div><div class="text-xs font-bold uppercase text-teal">Three Pillars of Focus</div><h2 class="font-display text-2xl font-bold text-forest">Verified Field Results</h2></div>
-            <span class="badge badge-mint">As of ${esc(h.asOfDate)} &middot; Calculated from ${m.approvedCount} approved field entries</span>
+            <div><div class="text-xs font-bold uppercase text-teal">Current database records</div><h2 class="font-display text-2xl font-bold text-forest">Published Projects</h2></div>
+            <span class="badge badge-mint">${projects.length} published ${projects.length === 1 ? 'project' : 'projects'}</span>
           </div>
           <div class="grid grid-3">
-            ${cards.map((c) => `
+            ${pillars.length ? pillars.map((pillar) => {
+              const pillarProjects = projects.filter((project) => project.pillarName === pillar);
+              return `
               <div class="card flex flex-col" style="padding:0;overflow:hidden;">
-                <div style="height:135px;">${thumbSVG(c.theme)}</div>
                 <div style="padding:20px;display:flex;flex-direction:column;flex:1;">
-                  <div class="text-xs font-bold uppercase text-teal">${c.title}</div>
-                  <p class="text-sm text-muted mt-2 flex-1">${esc(c.desc)}</p>
-                  <div class="flex items-center justify-between mt-4" style="padding-top:14px;border-top:1px solid #F1F5F9;">
-                    <div>
-                      <div class="font-display font-bold text-forest" style="font-size:32px;line-height:1;">${c.val.toLocaleString()}</div>
-                      <div class="text-xs font-semibold text-muted uppercase mt-1">${c.label}</div>
-                    </div>
-                    <button onclick="${c.act}" class="btn btn-mint btn-sm">Explore &rarr;</button>
-                  </div>
+                  <div class="text-xs font-bold uppercase text-teal">${esc(pillar)}</div>
+                  <div class="font-display font-bold text-forest mt-2">${pillarProjects.length} ${pillarProjects.length === 1 ? 'project' : 'projects'}</div>
+                  <ul class="text-sm text-muted mt-3" style="padding-left:18px;">${pillarProjects.slice(0, 3).map((project) => `
+                    <li class="mb-2">
+                      <div>${esc(project.projectName)}</div>
+                      ${renderProjectDescription(project.projectDescription, 'text-xs text-muted')}
+                    </li>
+                  `).join('')}</ul>
+                  <button onclick="goPublic('work')" class="btn btn-mint btn-sm mt-4">Explore &rarr;</button>
                 </div>
               </div>
-            `).join('')}
+            `;
+            }).join('') : `<div class="card text-center text-muted" style="grid-column:1/-1;">No projects have been published yet.</div>`}
           </div>
         </section>
 
         <section class="container" style="padding-top:48px;">
           <h2 class="font-display text-2xl font-bold text-forest text-center mb-4">Frequently Asked Questions</h2>
           <div class="flex flex-col gap-3" style="max-width:760px;margin:0 auto;">
-            ${h.faqs.map((f) => `<details class="faq-item"><summary>${esc(f.q)}</summary><p class="text-sm text-muted mt-2">${esc(f.a)}</p></details>`).join('')}
+            ${h.faqs.map((f) => `<details class="faq-item"><summary>${esc(f.q)}</summary>${renderParagraphs(f.a, 'text-sm text-muted mt-2')}</details>`).join('')}
           </div>
         </section>
       `;
@@ -632,11 +921,11 @@
         ${renderPubBanner('Who We Are', 'About Solomon Rise & Care', 'Founded in 2025, now employing ~115 local staff across the Solomon Islands.')}
         <div class="container flex flex-col gap-6" style="padding-top:36px;">
           <div class="grid grid-2">
-            <div class="card"><h2 class="font-display text-xl font-bold text-forest mb-2">Our History</h2><p class="text-sm text-muted">${esc(a.history)}</p></div>
+            <div class="card"><h2 class="font-display text-xl font-bold text-forest mb-2">Our History</h2>${renderParagraphs(a.history, 'text-sm text-muted')}</div>
             <div class="card" style="background:var(--forest);color:#fff;border-color:var(--forest);">
               <div class="text-xs font-bold uppercase" style="color:#FBBF24;">Legal Status</div>
               <h3 class="font-display text-xl font-bold mt-1 mb-2">Registered Charitable Association</h3>
-              <p class="text-sm" style="color:#EBF4F0;">${esc(a.legalStatus)}</p>
+              ${renderParagraphs(a.legalStatus, 'text-sm', 'color:#EBF4F0;')}
             </div>
           </div>
           <div>
@@ -647,7 +936,7 @@
                   <div style="width:40px;height:40px;border-radius:50%;background:var(--mint);color:var(--forest);font-weight:800;display:flex;align-items:center;justify-content:center;margin-bottom:10px;">${esc((m.name || '?')[0])}</div>
                   <div class="font-display font-bold text-forest">${esc(m.name)}</div>
                   <div class="text-xs font-semibold text-teal mt-1">${esc(m.role)}</div>
-                  ${m.bio ? `<p class="text-xs text-muted mt-2">${esc(m.bio)}</p>` : ''}
+                  ${m.bio ? renderParagraphs(m.bio, 'text-xs text-muted mt-2') : ''}
                 </div>
               `).join('')}
             </div>
@@ -660,172 +949,262 @@
       `;
     }
 
-    function renderPubWork() {
-      const p = state.activePillarTab;
-      const pData = state.live.work.pillars[p] || state.live.work.pillars.Education;
-      const visibleStories = state.live.work.stories.filter((s) => s.pillar === p && s.status === 'Published' && s.consent === 'Recorded');
+    function formatProjectDate(value) {
+      if (!value) return 'No entry date';
+      const date = new Date(value);
+      return Number.isNaN(date.getTime()) ? 'No entry date' : date.toLocaleDateString();
+    }
+
+    function formatDateTimeLocal(value) {
+      if (!value) return '';
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return '';
+      return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    }
+
+    function getProjectFormValue(key, fallback) {
+      return Object.prototype.hasOwnProperty.call(state.projectFormValues, key)
+        ? state.projectFormValues[key]
+        : fallback == null ? '' : fallback;
+    }
+
+    function setProjectFormValue(key, value) {
+      state.projectFormValues[key] = value;
+    }
+
+    function clearProjectFormValues(keys) {
+      keys.forEach((key) => delete state.projectFormValues[key]);
+    }
+
+    function renderProjectMetrics(project) {
+      const metrics = [
+        ['People served (total)', project.peopleServed],
+        ['Employees reported (total across entries)', project.employees],
+        ['Hours reported (total)', project.hours],
+        ['Monthly revenue (sum of entries)', project.monthlyRevenue],
+      ].filter(([, value]) => value !== null && value !== undefined);
+      if (!metrics.length) return `<p class="text-xs text-muted mt-3">No metrics recorded across project entries.</p>`;
+      return `<div class="flex flex-wrap gap-2 mt-3">${metrics.map(([label, value]) => `<span class="badge badge-gray">${esc(label)}: ${Number(value).toLocaleString()}</span>`).join('')}</div>`;
+    }
+
+    function renderProjectDescription(description, className = 'text-sm text-muted mt-1') {
+      if (typeof description !== 'string' || !description.trim()) return '';
+      return renderParagraphs(description, className);
+    }
+
+    function renderProjectPhotos(project) {
+      if (!Array.isArray(project.photos) || project.photos.length === 0) {
+        return `<p class="text-xs text-muted mt-3">No approved photos are available.</p>`;
+      }
+      const projectId = Number(project.projectId);
+      const photoIndex = Math.min(
+        Math.max(0, Number(state.projectPhotoIndexes[projectId]) || 0),
+        project.photos.length - 1
+      );
+      state.projectPhotoIndexes[projectId] = photoIndex;
       return `
-        ${renderPubBanner('Our Pillars', 'Our Work in the Solomon Islands', 'Explore each pillarâ€™s goals, active projects, and verified success stories with active consent.')}
-        <div class="container flex flex-col gap-6" style="padding-top:32px;">
-          <div class="flex flex-wrap gap-2">
-            ${['Education', 'Basic Human Needs', 'Job Creation'].map((tab) => `<button onclick="goPublic('work',{pillar:'${tab}'})" class="btn ${p===tab?'btn-primary':'btn-outline'}">${tab}</button>`).join('')}
+        <div class="project-photo-carousel mt-3">
+          <img id="project-photo-image-${projectId}" class="project-photo-image"
+            src="${esc(project.photos[photoIndex])}"
+            alt="Photo ${photoIndex + 1} of ${project.photos.length} for ${esc(project.projectName)}"
+            loading="lazy" decoding="async" />
+          <div class="flex items-center justify-between gap-2 mt-2">
+            <button id="project-photo-prev-${projectId}" type="button" class="btn btn-outline btn-sm"
+              aria-label="Previous photo for ${esc(project.projectName)}"
+              onclick="changeProjectPhoto(${projectId}, -1)" ${photoIndex === 0 ? 'disabled' : ''}>Previous</button>
+            <span id="project-photo-count-${projectId}" class="text-xs text-muted" aria-live="polite">
+              Photo ${photoIndex + 1} of ${project.photos.length}
+            </span>
+            <button id="project-photo-next-${projectId}" type="button" class="btn btn-outline btn-sm"
+              aria-label="Next photo for ${esc(project.projectName)}"
+              onclick="changeProjectPhoto(${projectId}, 1)" ${photoIndex === project.photos.length - 1 ? 'disabled' : ''}>Next</button>
           </div>
-          <div class="card">
-            <div class="text-xs font-bold uppercase text-teal">${esc(p)}</div>
-            <p class="text-base font-semibold text-forest mt-1">${esc(pData.intro)}</p>
-            <div class="grid grid-2 mt-4">
-              <div class="card-cream">
-                <div class="text-xs font-bold uppercase text-forest mb-2">Pillar Goals</div>
-                <ul style="padding-left:18px;" class="text-sm text-muted">${pData.goals.map((g) => `<li class="mb-1">${esc(g)}</li>`).join('')}</ul>
-              </div>
-              <div class="card-cream">
-                <div class="text-xs font-bold uppercase text-forest mb-2">Active Projects</div>
-                <ul style="padding-left:18px;" class="text-sm text-muted">${pData.projects.map((pr) => `<li class="mb-1">${esc(pr)}</li>`).join('')}</ul>
-              </div>
+        </div>
+      `;
+    }
+
+    function changeProjectPhoto(projectId, direction) {
+      const project = state.projects.find((item) => Number(item.projectId) === Number(projectId));
+      if (!project || !Array.isArray(project.photos) || !project.photos.length) return;
+      const currentIndex = Number(state.projectPhotoIndexes[projectId]) || 0;
+      const nextIndex = Math.max(0, Math.min(project.photos.length - 1, currentIndex + direction));
+      state.projectPhotoIndexes[projectId] = nextIndex;
+
+      const image = document.getElementById(`project-photo-image-${projectId}`);
+      const count = document.getElementById(`project-photo-count-${projectId}`);
+      const previousButton = document.getElementById(`project-photo-prev-${projectId}`);
+      const nextButton = document.getElementById(`project-photo-next-${projectId}`);
+      if (image) {
+        image.src = project.photos[nextIndex];
+        image.alt = `Photo ${nextIndex + 1} of ${project.photos.length} for ${project.projectName}`;
+      }
+      if (count) count.textContent = `Photo ${nextIndex + 1} of ${project.photos.length}`;
+      if (previousButton) previousButton.disabled = nextIndex === 0;
+      if (nextButton) nextButton.disabled = nextIndex === project.photos.length - 1;
+    }
+
+    function renderProjectCard(project) {
+      return `
+        <article class="card flex flex-col">
+          <div class="text-xs font-bold uppercase text-teal">${esc(project.pillarName)}</div>
+          <h3 class="font-display font-bold text-forest text-lg mt-1">${esc(project.projectName)}</h3>
+          ${renderProjectDescription(project.projectDescription)}
+          <div class="text-xs text-muted mt-2">Latest database entry: ${esc(formatProjectDate(project.entryTimestamp))}</div>
+          ${renderProjectMetrics(project)}
+          ${renderProjectPhotos(project)}
+        </article>
+      `;
+    }
+
+    function renderPubWork() {
+      const projects = getPublishedProjects();
+      const pillars = [...new Set(projects.map((project) => project.pillarName))];
+      const activePillar = pillars.includes(state.activePillarTab) ? state.activePillarTab : pillars[0];
+      const pillarProjects = projects.filter((project) => project.pillarName === activePillar);
+      return `
+        ${renderPubBanner('Our Work', 'Our Work in the Solomon Islands', 'Projects shown here come from the project database and are published by site management.')}
+        <div class="container flex flex-col gap-5" style="padding-top:32px;">
+          ${pillars.length ? `
+            <div class="flex flex-wrap gap-2">
+              ${pillars.map((pillar) => `<button data-pillar="${esc(pillar)}" onclick="goPublic('work',{pillar:this.dataset.pillar})" class="btn ${activePillar===pillar?'btn-primary':'btn-outline'}">${esc(pillar)}</button>`).join('')}
             </div>
-          </div>
-          <div>
-            <h2 class="font-display text-xl font-bold text-forest mb-3">Published Success Stories (${visibleStories.length})</h2>
-            <div class="grid grid-2">
-              ${visibleStories.length === 0 ? `<div class="card text-center text-muted" style="grid-column:1/-1;">No published stories with active consent for <strong>${esc(p)}</strong>.</div>` : visibleStories.map((s) => `
-                <article class="card flex flex-col" style="padding:0;overflow:hidden;">
-                  <div style="height:150px;">${thumbSVG(s.theme)}</div>
-                  <div style="padding:18px;flex:1;display:flex;flex-direction:column;">
-                    <span class="text-xs font-bold uppercase text-teal">${esc(s.pillar)}</span>
-                    <h3 class="font-display font-bold text-forest text-lg mt-1">${esc(s.title)}</h3>
-                    <p class="text-sm text-muted mt-2 flex-1">${esc(s.description)}</p>
-                    <div class="text-xs font-bold text-forest mt-3" style="padding-top:10px;border-top:1px solid #F1F5F9;">Consent recorded (${esc(s.consentDate)}) &#10003;</div>
-                  </div>
-                </article>
-              `).join('')}
-            </div>
-          </div>
+            <div class="grid grid-2">${pillarProjects.map(renderProjectCard).join('')}</div>
+          ` : `<div class="card text-center text-muted">No projects have been published yet.</div>`}
         </div>
       `;
     }
 
     function renderPubMap() {
-      const approved = state.fieldEntries.filter((f) => f.status === 'Approved');
-      const sel = approved.find((x) => x.id === state.activeMapPinId) || approved[0];
-      const pinCol = (pillar) => pillar === 'Education' ? '#D97706' : pillar === 'Job Creation' ? '#34A853' : '#38BDF8';
+      const projects = getPublishedProjects();
+      const sel = projects.find((project) => Number(project.projectId) === Number(state.activeMapPinId)) || projects[0] || null;
+      const locatedProjects = projects.filter((project) => project.latitude !== null && project.longitude !== null);
       return `
         ${renderPubBanner('Where We Work', state.live.map.headline, state.live.map.intro)}
         <div class="container grid grid-map" style="padding-top:32px;align-items:start;">
-          <div class="card" style="background:var(--forest);border-color:var(--forest);padding:16px;">
-            <svg viewBox="0 0 540 360" style="width:100%;height:auto;border-radius:10px;background:#0A3325;display:block;">
-              <path d="M80 88 Q115 76 145 102 Q132 118 100 112 Z" fill="#1D6F52" stroke="#34A853" stroke-width="1.5"/>
-              <path d="M115 152 Q158 136 196 168 Q180 188 132 178 Z" fill="#1D6F52" stroke="#34A853" stroke-width="1.5"/>
-              <path d="M210 118 Q260 128 295 164 Q275 178 230 152 Z" fill="#1D6F52" stroke="#34A853" stroke-width="1.5"/>
-              <path d="M248 218 Q305 206 346 244 Q326 270 268 256 Z" fill="#1D6F52" stroke="#34A853" stroke-width="1.5"/>
-              <path d="M344 162 Q386 184 406 234 Q386 244 354 204 Z" fill="#1D6F52" stroke="#34A853" stroke-width="1.5"/>
-              <path d="M398 276 Q442 278 468 308 Q448 320 412 302 Z" fill="#1D6F52" stroke="#34A853" stroke-width="1.5"/>
-              <text x="86" y="78" fill="#D5E4DD" font-size="10">Choiseul</text>
-              <text x="122" y="198" fill="#D5E4DD" font-size="10">Western</text>
-              <text x="236" y="114" fill="#D5E4DD" font-size="10">Isabel</text>
-              <text x="262" y="274" fill="#D5E4DD" font-size="11" font-weight="700">Guadalcanal</text>
-              <text x="398" y="196" fill="#D5E4DD" font-size="10">Malaita</text>
-              <text x="424" y="328" fill="#D5E4DD" font-size="10">Makira</text>
-              ${approved.map((pin) => `
-                <g style="cursor:pointer;" onclick="state.activeMapPinId='${pin.id}'; render()">
-                  <circle cx="${pin.mapX}" cy="${pin.mapY}" r="${pin.id===sel.id?14:10}" fill="${pinCol(pin.pillar)}" class="pin-pulse"/>
-                  <circle cx="${pin.mapX}" cy="${pin.mapY}" r="${pin.id===sel.id?8:6}" fill="${pinCol(pin.pillar)}" stroke="#fff" stroke-width="2.5"/>
-                </g>
-              `).join('')}
-            </svg>
-            <div class="flex flex-wrap gap-4 mt-3 text-xs" style="color:#EBF4F0;">
-              <span>&#9679; <span style="color:#FBBF24;">Education</span></span>
-              <span>&#9679; <span style="color:#38BDF8;">Basic Human Needs</span></span>
-              <span>&#9679; <span style="color:#4ADE80;">Job Creation</span></span>
-            </div>
+          <div class="card" style="padding:16px;">
+            <div id="impact-map" class="impact-map" aria-label="Map of published SRCA projects in the Solomon Islands"></div>
+            <div class="text-xs text-muted mt-3">${locatedProjects.length} of ${projects.length} published ${projects.length === 1 ? 'project has' : 'projects have'} valid GPS coordinates.</div>
           </div>
-          <div class="card" style="padding:0;overflow:hidden;">
-            <div style="height:150px;">${thumbSVG(sel.theme)}</div>
-            <div style="padding:20px;">
-              <div class="flex justify-between text-xs text-muted"><span>${esc(sel.province)} &middot; ${esc(sel.pillar)}</span><span class="font-bold text-forest">${esc(sel.date)}</span></div>
-              <h2 class="font-display text-xl font-bold text-forest mt-1">${esc(sel.project)}</h2>
-              <div class="flex flex-wrap gap-2 mt-3">
-                ${sel.peopleServed ? `<span class="badge badge-mint">${sel.peopleServed} People Served</span>` : ''}
-                ${sel.waterStations ? `<span class="badge badge-mint">${sel.waterStations} Water Stations</span>` : ''}
-                ${sel.startups ? `<span class="badge badge-mint">${sel.startups} Startups</span>` : ''}
-                ${sel.employees ? `<span class="badge badge-gray">${sel.employees} Local Staff</span>` : ''}
-              </div>
-              <p class="text-sm text-muted mt-3">${esc(sel.note)}</p>
-              <div class="text-xs font-mono text-muted mt-3">Entry ${esc(sel.id)} &middot; GPS ${esc(sel.gps)}</div>
+          ${sel ? `
+            <div class="card">
+              <div class="text-xs font-bold uppercase text-teal">${esc(sel.pillarName)}</div>
+              <h2 class="font-display text-xl font-bold text-forest mt-1">${esc(sel.projectName)}</h2>
+              ${renderProjectDescription(sel.projectDescription)}
+              <div class="text-xs text-muted mt-2">Latest database entry: ${esc(formatProjectDate(sel.entryTimestamp))}</div>
+              ${renderProjectMetrics(sel)}
+              ${renderProjectPhotos(sel)}
+              ${sel.gps ? `<div class="text-xs font-mono text-muted mt-3">GPS ${esc(sel.gps)}</div>` : `<div class="text-xs text-muted mt-3">No valid GPS coordinates are recorded for this project's latest entry.</div>`}
+              ${sel.entryType ? `<div class="text-xs text-muted mt-2">Entry type: ${esc(sel.entryType)}</div>` : ''}
             </div>
-          </div>
+          ` : `<div class="card text-center text-muted">No projects have been published yet.</div>`}
         </div>
       `;
     }
 
+    function initializeImpactMap() {
+      const mapElement = document.getElementById('impact-map');
+      if (!mapElement) return;
+
+      const projects = getPublishedProjects().filter((project) => project.latitude !== null && project.longitude !== null);
+      const pillars = [...new Set(projects.map((project) => project.pillarName))];
+      const colors = ['#D97706', '#38BDF8', '#34A853', '#8B5CF6', '#EF4444'];
+      const markerColor = (pillar) => colors[Math.max(0, pillars.indexOf(pillar)) % colors.length];
+      impactMap = L.map(mapElement, { scrollWheelZoom: true }).setView([-9.6, 160], 6);
+      const baseLayers = {
+        OpenTopoMap: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+          maxZoom: 17,
+          attribution: 'Map data: &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, <a href="https://viewfinderpanoramas.org/">SRTM</a> | Map style: &copy; <a href="https://opentopomap.org">OpenTopoMap</a> (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC-BY-SA</a>)',
+        }),
+        OpenStreetMap: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+        }),
+      };
+      baseLayers.OpenStreetMap.addTo(impactMap);
+      L.control.layers(baseLayers).addTo(impactMap);
+
+      const markers = projects.map((project) => {
+        return L.circleMarker([project.latitude, project.longitude], {
+          radius: Number(project.projectId) === Number(state.activeMapPinId) ? 10 : 7,
+          color: '#FFFFFF',
+          weight: 2,
+          fillColor: markerColor(project.pillarName),
+          fillOpacity: 0.95,
+        }).bindTooltip(esc(project.projectName)).on('click', () => {
+          state.activeMapPinId = project.projectId;
+          render();
+        });
+      });
+
+      if (markers.length) {
+        const markerGroup = L.featureGroup(markers).addTo(impactMap);
+        impactMap.fitBounds(markerGroup.getBounds().pad(0.15));
+      }
+    }
+
     function renderPubBusinesses() {
-      const bz = state.live.businesses;
+      const projects = getPublishedProjects().filter((project) => Number(project.pillarId) === BUSINESS_PILLAR_ID);
       return `
-        ${renderPubBanner('Job Creation', 'Our Businesses', bz.intro)}
-        <div class="container grid grid-3" style="padding-top:32px;">
-          ${bz.items.map((b) => `
-            <div class="card flex flex-col" style="padding:0;overflow:hidden;">
-              <div style="height:130px;">${thumbSVG(b.theme || 'jobs')}</div>
-              <div style="padding:20px;flex:1;display:flex;flex-direction:column;">
-                <div class="text-xs text-muted">Started ${esc(b.startDate)}</div>
-                <h3 class="font-display text-lg font-bold text-forest mt-1">${esc(b.name)}</h3>
-                <p class="text-sm text-muted mt-2 flex-1">${esc(b.description)}</p>
-                <div class="mt-4" style="padding-top:12px;border-top:1px solid #F1F5F9;">
-                  <div class="flex justify-between text-xs font-bold mb-2"><span class="text-muted">People Employed</span><span class="text-forest">${b.employees}</span></div>
-                  <div class="flex justify-between text-xs font-semibold mb-1"><span class="text-muted">Self-Sustaining Progress</span><span class="text-forest">${b.sustainabilityPct}%</span></div>
-                  <div class="progress-track"><div class="progress-fill" style="width:${Math.min(100, Math.max(0, b.sustainabilityPct))}%;"></div></div>
-                </div>
-              </div>
-            </div>
-          `).join('')}
+        ${renderPubBanner('Job Creation', 'Our Businesses', 'Projects connected to the Job Creation pillar are shown here from the project database.')}
+        <div class="container flex flex-col gap-5" style="padding-top:32px;">
+          ${projects.length
+            ? `<div class="grid grid-2">${projects.map(renderProjectCard).join('')}</div>`
+            : `<div class="card text-center text-muted">No published Job Creation projects are available yet.</div>`}
         </div>
       `;
     }
 
     function renderPubAccountability() {
-      const ac = state.live.accountability;
-      const total = ac.allocations.reduce((s, a) => s + (Number(a.amount) || 0), 0) || 1;
+      const data = state.accountabilityData;
       return `
-        ${renderPubBanner('Transparency', 'Accountability & Governance', ac.intro)}
+        ${renderPubBanner('Transparency', 'Accountability & Governance', 'This page displays funding, project-allocation, and document records currently available in the connected database.')}
         <div class="container flex flex-col gap-6" style="padding-top:32px;max-width:920px;">
           <div class="card">
-            <h2 class="font-display text-xl font-bold text-forest mb-4">2026 Fund Allocation (${esc(ac.totalHeadline)} Donations)</h2>
-            <div class="flex flex-col gap-4">
-              ${ac.allocations.map((a) => {
-                const pct = Math.round(((Number(a.amount) || 0) / total) * 100);
-                return `
-                  <div>
-                    <div class="flex justify-between text-sm font-semibold mb-1"><span>${esc(a.label)}</span><span class="text-muted">$${Number(a.amount || 0).toLocaleString()} (${pct}%)</span></div>
-                    <div class="progress-track" style="height:12px;"><div class="progress-fill" style="width:${pct}%;"></div></div>
-                  </div>
-                `;
-              }).join('')}
-            </div>
+            <h2 class="font-display text-xl font-bold text-forest">Funding records</h2>
+            <p class="text-sm text-muted mt-2">${data.fundingCount ? `${data.fundingCount} funding ${data.fundingCount === 1 ? 'record is' : 'records are'} available.` : 'No funding records are available.'}</p>
           </div>
-          <div class="grid grid-3">
-            ${ac.docs.map((d) => `
-              <button onclick="showToast('Downloading ${esc(d.title)} (Demo)', 'info')" class="card flex items-center justify-between" style="text-align:left;">
-                <div><div class="font-display font-bold text-forest text-sm">${esc(d.title)}</div><div class="text-xs text-muted mt-1">Updated ${esc(d.updated)}</div></div>
-                <span class="font-bold text-forest text-lg">&darr;</span>
-              </button>
-            `).join('')}
+          <div class="card">
+            <h2 class="font-display text-xl font-bold text-forest mb-3">Project funding allocations</h2>
+            ${data.allocations.length ? `<div class="flex flex-col gap-2">${data.allocations.map((allocation) => `
+              <div class="flex justify-between gap-3 text-sm">
+                <div class="flex-1 text-forest">
+                  <div>${esc(allocation.projectName)}</div>
+                  ${renderProjectDescription(allocation.projectDescription, 'text-xs text-muted mt-1')}
+                </div>
+                <span class="text-muted">${allocation.amountAllocated === null ? 'Amount not recorded' : `${Number(allocation.amountAllocated).toLocaleString()} (currency not specified)`}</span>
+              </div>
+            `).join('')}</div>` : `<p class="text-sm text-muted">No project funding allocations are available.</p>`}
+          </div>
+          <div>
+            <h2 class="font-display text-xl font-bold text-forest mb-3">Published accountability documents</h2>
+            <div class="grid grid-3">
+              ${data.documents.length ? data.documents.map((document) => {
+                let url = '';
+                if (typeof document.publicUrl === 'string' && document.publicUrl.trim()) {
+                  try {
+                    const parsedUrl = new URL(document.publicUrl, window.location.origin);
+                    if (parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:') url = parsedUrl.href;
+                  } catch (error) {
+                    url = '';
+                  }
+                }
+                return `<article class="card">
+                  <div class="font-display font-bold text-forest text-sm">${esc(document.title)}</div>
+                  <div class="text-xs text-muted mt-1">${esc(document.type)}${document.fiscalYear ? ` · FY ${esc(document.fiscalYear)}` : ''}</div>
+                  ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm mt-3">View document</a>` : `<div class="text-xs text-muted mt-3">No public link is available.</div>`}
+                </article>`;
+              }).join('') : `<div class="card text-center text-muted" style="grid-column:1/-1;">No published accountability documents are available.</div>`}
+            </div>
           </div>
         </div>
       `;
     }
 
     function renderPubUniversity() {
-      const u = state.live.university;
       return `
-        ${renderPubBanner('Student Innovation', 'University Project Board', u.intro)}
-        <div class="container grid grid-3" style="padding-top:32px;">
-          ${u.projects.map((pr) => `
-            <div class="card flex flex-col">
-              <div class="flex justify-between items-center mb-2"><span class="text-xs font-bold text-teal">${esc(pr.pillar)}</span><span class="badge badge-mint">${esc(pr.funding)}</span></div>
-              <h3 class="font-display font-bold text-forest text-lg">${esc(pr.title)}</h3>
-              <p class="text-xs text-muted mt-3 flex-1"><strong>Milestones:</strong> ${esc(pr.milestones)}</p>
-              <button onclick="goPublic('involved',{inquiryType:'University'})" class="btn btn-primary w-full mt-4">Apply as a Team</button>
-            </div>
-          `).join('')}
+        ${renderPubBanner('Student Innovation', 'University Project Board', 'University projects and capstone opportunities are not represented in the connected database schema.')}
+        <div class="container" style="padding-top:32px;">
+          <div class="card text-center text-muted">No university project records are available in the connected database.</div>
         </div>
       `;
     }
@@ -840,7 +1219,7 @@
             ${inv.pathways.map((pw) => `
               <div class="card flex flex-col" style="${sel===pw.type?'background:var(--forest);color:#fff;border-color:var(--forest);':''}">
                 <h3 class="font-display font-bold text-lg">${esc(pw.title)}</h3>
-                <p class="text-xs mt-2 flex-1" style="color:${sel===pw.type?'#EBF4F0':'var(--muted)'};">${esc(pw.description)}</p>
+                ${renderParagraphs(pw.description, 'text-xs mt-2 flex-1', `color:${sel===pw.type?'#EBF4F0':'var(--muted)'};`)}
                 <button onclick="state.preselectedInquiryType='${esc(pw.type)}'; render(); document.getElementById('erd-form')?.scrollIntoView({behavior:'smooth'})" class="btn ${sel===pw.type?'btn-gold':'btn-outline'} btn-sm mt-4">${esc(pw.buttonLabel)}</button>
               </div>
             `).join('')}
@@ -1009,8 +1388,8 @@
                   <div>
                     <label class="field-label">Role (Demo RBAC)</label>
                     <select id="l-role" class="select">
-                      <option value="Admin" ${state.loginRole==='Admin'?'selected':''}>Admin â€” Full access + CSV Export</option>
-                      <option value="Editor" ${state.loginRole==='Editor'?'selected':''}>Editor â€” Edit/publish content &amp; CRM</option>
+                      <option value="Admin" ${state.loginRole==='Admin'?'selected':''}>Admin â€” Edit content, approve drafts + CSV Export</option>
+                      <option value="Editor" ${state.loginRole==='Editor'?'selected':''}>Editor â€” Create site drafts; Admin approval required</option>
                       <option value="Viewer" ${state.loginRole==='Viewer'?'selected':''}>Viewer â€” Read-only access</option>
                     </select>
                   </div>
@@ -1069,7 +1448,7 @@
     const EDIT_PAGES = [
       ['edit-home', 'home', '1. Home Page'],
       ['edit-about', 'about', '2. About & Team'],
-      ['edit-work', 'work', '3. Our Work & Stories'],
+      ['edit-work', 'work', '3. Published Projects'],
       ['edit-map', 'map', '4. Impact Map'],
       ['edit-businesses', 'businesses', '5. Our Businesses'],
       ['edit-accountability', 'accountability', '6. Accountability'],
@@ -1080,7 +1459,9 @@
 
     function renderAdminShell() {
       const role = state.auth.role;
-      const m = getLiveMetrics();
+      const pendingDraftCount = Object.values(state.hasDraft).filter(Boolean).length;
+      const projectNeedsReviewCount = state.projectWorkspace.filter((project) => !project.availableForPublish).length;
+      const isSiteEditor = state.adminPage.startsWith('edit-');
       const sidebarHTML = `
         <div style="padding:18px;border-bottom:1px solid rgba(255,255,255,0.12);" class="flex items-center justify-between">
           ${logoSVG(true, true)}
@@ -1093,7 +1474,8 @@
           </button>
 
           <button onclick="state.editSiteExpanded=!state.editSiteExpanded; render()" class="side-btn">
-            <span>Edit Public Site (9 Pages)</span>
+            <span>Site Content (9 Pages)</span>
+            ${role === 'Admin' && pendingDraftCount ? `<span class="badge" style="background:#D97706;color:#fff;" title="Drafts awaiting approval">${pendingDraftCount}</span>` : ''}
             <span>${state.editSiteExpanded ? '&#9662;' : '&#9656;'}</span>
           </button>
           ${state.editSiteExpanded ? `
@@ -1101,7 +1483,7 @@
               ${EDIT_PAGES.map(([id, key, label]) => `
                 <button onclick="goAdmin('${id}')" class="side-sub-btn ${state.adminPage===id?'active':''}">
                   <span>${label}</span>
-                  ${state.hasDraft[key] ? `<span class="draft-dot" title="Unpublished Draft"></span>` : ''}
+                  ${state.hasDraft[key] ? `<span class="draft-dot" title="Draft awaiting Admin approval"></span>` : ''}
                 </button>
               `).join('')}
             </div>
@@ -1109,7 +1491,9 @@
 
           <button onclick="goAdmin('field')" class="side-btn ${state.adminPage==='field'?'active':''}">
             <span>Field Review</span>
-            ${m.pendingCount ? `<span class="badge" style="background:#D97706;color:#fff;">${m.pendingCount}</span>` : ''}
+            ${state.projectWorkspaceStatus === 'loaded' && projectNeedsReviewCount
+              ? `<span class="badge" style="background:#D97706;color:#fff;">${projectNeedsReviewCount}</span>`
+              : ''}
           </button>
 
           <button onclick="goAdmin('ai-updates')" class="side-btn ${state.adminPage==='ai-updates'?'active':''}">
@@ -1158,8 +1542,10 @@
                 </div>
               </div>
             </header>
-            <div class="admin-content">
+            <div class="admin-content ${isSiteEditor ? `cms-page-editor ${state.cmsTextSize === 'large' ? 'cms-text-large' : ''}` : ''}">
               ${role === 'Viewer' ? `<div class="card-mint mb-4 text-xs text-forest"><strong>Viewing access only:</strong> You can inspect all pages and CRM records, but editing, publishing, approving, and CSV export are disabled.</div>` : ''}
+              ${role === 'Editor' ? `<div class="card-mint mb-4 text-xs text-forest"><strong>Editor access:</strong> Site changes are saved as drafts and require Admin approval before going live.</div>` : ''}
+              ${role === 'Admin' && pendingDraftCount ? `<div class="card-mint mb-4 text-xs text-forest"><strong>${pendingDraftCount} site draft${pendingDraftCount === 1 ? '' : 's'} awaiting approval.</strong> Review a page marked with a draft badge, then approve and publish it.</div>` : ''}
               ${content}
             </div>
           </div>
@@ -1171,24 +1557,30 @@
     // 7. SHARED NO-CODE PAGE EDITOR TOOLBAR (DRAFT / PUBLISH / HISTORY / LIVE)
     // =========================================================================
     function renderPageEditorBar(pageKey, title, subtitle, liveRoute) {
-      const canEdit = state.auth.role !== 'Viewer';
+      const canEdit = canEditSiteContent();
+      const canApprove = canApproveSiteDrafts();
       const hasDraft = !!state.hasDraft[pageKey];
+      const isDirty = !!state.dirtyPages[pageKey];
       const histCount = (state.versionHistory[pageKey] || []).length;
       return `
         <div class="editor-bar">
           <div>
             <div class="flex items-center gap-2 flex-wrap">
               <h1 class="font-display text-xl font-bold text-forest">${esc(title)}</h1>
-              ${hasDraft ? `<span class="badge badge-gold">Unpublished Draft</span>` : `<span class="badge badge-mint">Published Live</span>`}
+              ${isDirty ? `<span class="badge badge-gold">Unsaved Changes</span>` : hasDraft ? `<span class="badge badge-gold">Awaiting Admin Approval</span>` : `<span class="badge badge-mint">Published Live</span>`}
             </div>
             <p class="text-xs text-muted mt-1">${esc(subtitle)}</p>
+            <p class="text-xs text-muted mt-1">Leave a blank line between paragraphs; the public page will preserve them as separate paragraphs.</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
+            <button type="button" aria-pressed="${state.cmsTextSize === 'large'}" onclick="state.cmsTextSize=state.cmsTextSize==='large'?'small':'large'; render()" class="btn btn-outline btn-sm">${state.cmsTextSize === 'large' ? 'Use Compact Text Boxes' : 'Use Large Text Boxes'}</button>
             <button onclick="openVersionHistory('${pageKey}', '${esc(title)}')" class="btn btn-outline btn-sm">Version History (${histCount})</button>
             <button onclick="goPublic('${liveRoute}')" class="btn btn-outline btn-sm">View Live Page &#8599;</button>
             ${canEdit ? `
-              <button onclick="saveDraftAction('${pageKey}')" class="btn btn-mint btn-sm">Save as Draft</button>
-              <button onclick="publishPageAction('${pageKey}', '${esc(title)}')" class="btn btn-primary btn-sm">Publish Changes</button>
+              <button onclick="saveDraftAction('${pageKey}')" class="btn btn-mint btn-sm">${state.auth.role === 'Editor' ? 'Save Draft for Admin Review' : 'Save as Draft'}</button>
+            ` : ''}
+            ${canApprove ? `
+              <button onclick="publishPageAction('${pageKey}', '${esc(title)}')" class="btn btn-primary btn-sm">Approve &amp; Publish</button>
             ` : ''}
           </div>
         </div>
@@ -1296,94 +1688,58 @@
       `;
     }
 
-    // 3. OUR WORK & STORIES EDITOR
+    // 3. PROJECT PUBLISHING EDITOR
     function renderEditWork() {
       const d = getDraft('work');
-      const p = state.editWorkPillar;
-      const pData = d.pillars[p];
       const dis = state.auth.role === 'Viewer' ? 'disabled' : '';
+      const selectedIds = new Set((d.featuredProjectIds || []).map(Number));
+      const liveIds = new Set((state.live.work.featuredProjectIds || []).map(Number));
+      const unavailableSelectedCount = state.projectCatalog.filter((project) =>
+        !project.availableForPublish && selectedIds.has(Number(project.projectId))).length;
       return `
-        ${renderPageEditorBar('work', 'Edit Our Work & Stories', 'Edit each pillarâ€™s intro, goals, and projects, plus manage Success Stories and 1-click Consent Withdrawal.', 'work')}
-        <div class="flex flex-col gap-5">
-          <div class="card flex flex-col gap-4">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <h2 class="font-display font-bold text-forest text-base">Pillar Content</h2>
-              <div class="flex gap-2">
-                ${['Education', 'Basic Human Needs', 'Job Creation'].map((tab) => `<button onclick="state.editWorkPillar='${tab}'; render()" class="btn btn-sm ${p===tab?'btn-primary':'btn-outline'}">${tab}</button>`).join('')}
-              </div>
+        ${renderPageEditorBar('work', 'Manage Published Projects', 'Field Review controls which database projects are available. Select available projects for a draft; an Admin must approve the selection before projects appear publicly.', 'work')}
+        <div class="card flex flex-col gap-3">
+          <div class="flex justify-between items-center gap-3 flex-wrap">
+            <div>
+              <h2 class="font-display font-bold text-forest text-base">Database projects (${state.projectCatalogStatus === 'loaded' ? state.projectCatalog.length : '...'})</h2>
+              <p class="text-xs text-muted mt-1">${state.projectCatalog.filter((project) => selectedIds.has(Number(project.projectId))).length} selected for this draft. Projects become public only after an Admin publishes the selection.</p>
+              ${unavailableSelectedCount ? `<p class="text-xs mt-1" style="color:#92400E;">${unavailableSelectedCount} selected project${unavailableSelectedCount === 1 ? ' is' : 's are'} no longer available. Remove ${unavailableSelectedCount === 1 ? 'it' : 'them'} from this draft before publishing.</p>` : ''}
             </div>
-            <div><label class="field-label">${p} Intro</label><textarea ${dis} rows="2" class="textarea" oninput="getDraft('work').pillars['${p}'].intro=this.value; markDraft('work')">${esc(pData.intro)}</textarea></div>
-            <div class="grid grid-2">
-              <div class="card-cream flex flex-col gap-2">
-                <div class="flex justify-between items-center"><span class="field-label" style="margin:0;">Goals</span>${!dis ? `<button onclick="getDraft('work').pillars['${p}'].goals.push('New goal'); markDraft('work'); render()" class="btn btn-outline btn-sm">+ Goal</button>` : ''}</div>
-                ${pData.goals.map((g, i) => `<div class="flex gap-2"><input ${dis} class="input" value="${esc(g)}" oninput="getDraft('work').pillars['${p}'].goals[${i}]=this.value; markDraft('work')" />${!dis ? `<button onclick="getDraft('work').pillars['${p}'].goals.splice(${i},1); markDraft('work'); render()" class="btn btn-danger btn-sm">&times;</button>` : ''}</div>`).join('')}
-              </div>
-              <div class="card-cream flex flex-col gap-2">
-                <div class="flex justify-between items-center"><span class="field-label" style="margin:0;">Projects</span>${!dis ? `<button onclick="getDraft('work').pillars['${p}'].projects.push('New project'); markDraft('work'); render()" class="btn btn-outline btn-sm">+ Project</button>` : ''}</div>
-                ${pData.projects.map((pr, i) => `<div class="flex gap-2"><input ${dis} class="input" value="${esc(pr)}" oninput="getDraft('work').pillars['${p}'].projects[${i}]=this.value; markDraft('work')" />${!dis ? `<button onclick="getDraft('work').pillars['${p}'].projects.splice(${i},1); markDraft('work'); render()" class="btn btn-danger btn-sm">&times;</button>` : ''}</div>`).join('')}
-              </div>
-            </div>
+            ${state.projectCatalogStatus === 'error' ? `<button onclick="state.projectCatalogStatus='unloaded'; loadProjectCatalog()" class="btn btn-outline btn-sm">Retry loading projects</button>` : ''}
           </div>
-
-          <div class="card flex flex-col gap-3">
-            <div class="flex items-center justify-between flex-wrap gap-2">
-              <div>
-                <h2 class="font-display font-bold text-forest text-base">Success Stories &amp; Consent (${d.stories.length})</h2>
-                <p class="text-xs text-muted">Withdrawing consent immediately hides a story from the live public site.</p>
-              </div>
-              ${!dis ? `<button onclick="addNewStory()" class="btn btn-primary btn-sm">+ Add Story</button>` : ''}
-            </div>
-            <div class="flex flex-col gap-3">
-              ${d.stories.map((s, i) => `
-                <div class="card-cream flex flex-col gap-2">
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div class="flex items-center gap-2">
-                      <span class="badge ${s.status==='Published'?'badge-mint':'badge-gray'}">${esc(s.status)}</span>
-                      <span class="badge ${s.consent==='Recorded'?'badge-mint':s.consent==='Withdrawn'?'badge-coral':'badge-gold'}">Consent: ${esc(s.consent)}</span>
-                    </div>
-                    <div class="flex gap-2">
-                      ${!dis ? `<button onclick="toggleStoryConsentImmediate(${i})" class="btn btn-sm ${s.consent==='Recorded'?'btn-danger':'btn-mint'}">${s.consent==='Recorded'?'Withdraw Consent':'Record Consent'}</button>` : ''}
-                      ${!dis ? `<button onclick="getDraft('work').stories.splice(${i},1); markDraft('work'); render()" class="btn btn-danger btn-sm">Delete</button>` : ''}
-                    </div>
-                  </div>
-                  <div class="grid grid-3">
-                    <input ${dis} class="input" value="${esc(s.title)}" placeholder="Story Title" oninput="getDraft('work').stories[${i}].title=this.value; markDraft('work')" />
-                    <select ${dis} class="select" onchange="getDraft('work').stories[${i}].pillar=this.value; markDraft('work')">
-                      ${['Education','Basic Human Needs','Job Creation'].map((pl) => `<option ${s.pillar===pl?'selected':''}>${pl}</option>`).join('')}
-                    </select>
-                    <select ${dis} class="select" onchange="getDraft('work').stories[${i}].status=this.value; markDraft('work')">
-                      ${['Published','Draft','In review'].map((st) => `<option ${s.status===st?'selected':''}>${st}</option>`).join('')}
-                    </select>
-                  </div>
-                  <textarea ${dis} rows="2" class="textarea" oninput="getDraft('work').stories[${i}].description=this.value; markDraft('work')">${esc(s.description)}</textarea>
-                  <div class="flex flex-wrap items-center gap-4 text-xs text-muted">
-                    <label class="flex items-center gap-1.5"><input ${dis} type="checkbox" ${s.childGuardian?'checked':''} onchange="getDraft('work').stories[${i}].childGuardian=this.checked; markDraft('work'); render()" /> Includes children (Guardian consent required)</label>
-                    ${s.childGuardian ? `<input ${dis} class="input" style="max-width:260px;padding:4px 8px;" value="${esc(s.guardianName)}" placeholder="Guardian Name / Record" oninput="getDraft('work').stories[${i}].guardianName=this.value; markDraft('work')" />` : ''}
-                  </div>
+          ${state.projectCatalogStatus === 'loading' || state.projectCatalogStatus === 'unloaded' ? `<p class="text-sm text-muted">Loading the project catalog…</p>` : ''}
+          ${state.projectCatalogStatus === 'error' ? `<p class="text-sm" style="color:#B91C1C;">Could not load projects: ${esc(state.projectCatalogError)}</p>` : ''}
+          ${state.projectCatalogStatus === 'loaded' && state.projectCatalog.length === 0 ? `<p class="text-sm text-muted">No projects are currently in the database.</p>` : ''}
+          ${state.projectCatalogStatus === 'loaded' ? state.projectCatalog.map((project) => {
+            const selected = selectedIds.has(Number(project.projectId));
+            const unavailable = !project.availableForPublish;
+            const label = unavailable
+              ? selected ? 'Unavailable — remove from draft' : 'Unavailable for publishing'
+              : selected ? 'Selected in draft' : liveIds.has(Number(project.projectId)) ? 'Currently public' : 'Unpublished';
+            const badgeClass = unavailable ? 'badge-gold' : selected ? 'badge-mint' : liveIds.has(Number(project.projectId)) ? 'badge-gold' : 'badge-gray';
+            return `
+              <label class="card-cream flex items-center gap-3">
+                <input type="checkbox" ${selected ? 'checked' : ''} ${dis} ${unavailable && !selected ? 'disabled' : ''}
+                  onchange="toggleFeaturedProject(${Number(project.projectId)}, this.checked)" />
+                <div class="flex-1">
+                  <strong class="font-display text-forest">${esc(project.projectName)}</strong>
+                  <span class="text-xs text-muted"> · ${esc(project.pillarName)}</span>
+                  ${renderProjectDescription(project.projectDescription, 'text-xs text-muted mt-1')}
                 </div>
-              `).join('')}
-            </div>
-          </div>
+                <span class="badge ${badgeClass}">${label}</span>
+              </label>
+            `;
+          }).join('') : ''}
         </div>
       `;
     }
-    function addNewStory() {
+    function toggleFeaturedProject(projectId, selected) {
       const d = getDraft('work');
-      d.stories.unshift({ id: 'ST-' + (d.stories.length + 1), title: 'New Community Story', pillar: state.editWorkPillar, description: 'Describe the community impact...', theme: 'education', status: 'Published', consent: 'Recorded', consentDate: new Date().toISOString().slice(0, 10), childGuardian: false, guardianName: 'N/A' });
+      const selectedIds = new Set((d.featuredProjectIds || []).map(Number));
+      if (selected) selectedIds.add(Number(projectId));
+      else selectedIds.delete(Number(projectId));
+      d.featuredProjectIds = [...selectedIds].sort((a, b) => a - b);
       markDraft('work');
-      render();
-    }
-    function toggleStoryConsentImmediate(idx) {
-      const d = getDraft('work');
-      const s = d.stories[idx];
-      if (!s) return;
-      const newConsent = s.consent === 'Recorded' ? 'Withdrawn' : 'Recorded';
-      s.consent = newConsent;
-      if (newConsent === 'Recorded') s.consentDate = new Date().toISOString().slice(0, 10);
-      // Immediately sync consent status to live public site for compliance
-      const liveMatch = state.live.work.stories.find((x) => x.id === s.id);
-      if (liveMatch) { liveMatch.consent = newConsent; liveMatch.consentDate = s.consentDate; }
-      showToast(newConsent === 'Withdrawn' ? `Consent withdrawn â€” "${s.title}" is now hidden from the public site.` : `Consent recorded for "${s.title}".`, newConsent === 'Withdrawn' ? 'info' : 'success');
       render();
     }
 
@@ -1391,104 +1747,44 @@
     function renderEditMap() {
       const d = getDraft('map');
       const dis = state.auth.role === 'Viewer' ? 'disabled' : '';
-      const approved = state.fieldEntries.filter((f) => f.status === 'Approved');
+      const projects = getPublishedProjects();
       return `
-        ${renderPageEditorBar('map', 'Edit Impact Map', 'Customize the Impact Map headline, intro text, and public descriptions for approved map pins.', 'map')}
+        ${renderPageEditorBar('map', 'Edit Impact Map', 'Customize the map headline and introduction. Project pins come from published database projects with valid GPS coordinates.', 'map')}
         <div class="flex flex-col gap-5">
           <div class="card flex flex-col gap-3">
             <div><label class="field-label">Map Page Headline</label><input ${dis} class="input" value="${esc(d.headline)}" oninput="getDraft('map').headline=this.value; markDraft('map')" /></div>
             <div><label class="field-label">Map Page Intro</label><textarea ${dis} rows="2" class="textarea" oninput="getDraft('map').intro=this.value; markDraft('map')">${esc(d.intro)}</textarea></div>
           </div>
           <div class="card flex flex-col gap-3">
-            <h2 class="font-display font-bold text-forest text-base">Approved Map Pin Descriptions (${approved.length})</h2>
-            ${approved.map((fe) => `
-              <div class="card-cream flex flex-col gap-2">
-                <div class="flex justify-between text-xs"><strong class="text-forest">${esc(fe.project)} (${esc(fe.province)})</strong><span class="font-mono text-muted">GPS: ${esc(fe.gps)}</span></div>
-                <textarea ${dis} rows="2" class="textarea" oninput="updatePinNote('${fe.id}', this.value)">${esc(fe.note)}</textarea>
-              </div>
-            `).join('')}
+            <h2 class="font-display font-bold text-forest text-base">Published projects (${projects.length})</h2>
+            ${projects.length ? projects.map((project) => `<div class="card-cream flex justify-between gap-3 text-sm"><strong class="text-forest">${esc(project.projectName)}</strong><span class="text-muted">${esc(project.pillarName)}${project.gps ? ` · ${esc(project.gps)}` : ' · No GPS'}</span></div>`).join('') : `<p class="text-sm text-muted">No projects are currently published.</p>`}
           </div>
         </div>
       `;
     }
-    function updatePinNote(id, val) {
-      const fe = state.fieldEntries.find((x) => x.id === id);
-      if (fe) fe.note = val;
-    }
 
-    // 5. OUR BUSINESSES EDITOR
+    // 5. DATABASE-BACKED PAGE STATUS
     function renderEditBusinesses() {
-      const d = getDraft('businesses');
-      const dis = state.auth.role === 'Viewer' ? 'disabled' : '';
       return `
-        ${renderPageEditorBar('businesses', 'Edit Our Businesses', 'Edit the page intro and add, edit, or delete SRCA social-enterprise business profiles.', 'businesses')}
-        <div class="flex flex-col gap-5">
-          <div class="card">
-            <label class="field-label">Page Intro</label>
-            <textarea ${dis} rows="2" class="textarea" oninput="getDraft('businesses').intro=this.value; markDraft('businesses')">${esc(d.intro)}</textarea>
-          </div>
-          <div class="card flex flex-col gap-3">
-            <div class="flex justify-between items-center">
-              <h2 class="font-display font-bold text-forest text-base">Business Profiles (${d.items.length})</h2>
-              ${!dis ? `<button onclick="getDraft('businesses').items.push({id:'BIZ-'+Date.now(),name:'New SRCA Business',description:'Business summary...',employees:5,startDate:'Dec 2026',sustainabilityPct:25,theme:'jobs'}); markDraft('businesses'); render()" class="btn btn-mint btn-sm">+ Add Business</button>` : ''}
-            </div>
-            <div class="grid grid-2">
-              ${d.items.map((b, i) => `
-                <div class="card-cream flex flex-col gap-2">
-                  <div class="flex justify-between items-center"><span class="text-xs font-bold text-forest">Business #${i + 1}</span>${!dis ? `<button onclick="getDraft('businesses').items.splice(${i},1); markDraft('businesses'); render()" class="btn btn-danger btn-sm">Delete</button>` : ''}</div>
-                  <input ${dis} class="input" value="${esc(b.name)}" placeholder="Business Name" oninput="getDraft('businesses').items[${i}].name=this.value; markDraft('businesses')" />
-                  <textarea ${dis} rows="2" class="textarea" placeholder="What it does" oninput="getDraft('businesses').items[${i}].description=this.value; markDraft('businesses')">${esc(b.description)}</textarea>
-                  <div class="grid grid-3">
-                    <div><label class="field-label">Employees</label><input ${dis} type="number" class="input" value="${b.employees}" oninput="getDraft('businesses').items[${i}].employees=Number(this.value); markDraft('businesses')" /></div>
-                    <div><label class="field-label">Start Date</label><input ${dis} class="input" value="${esc(b.startDate)}" oninput="getDraft('businesses').items[${i}].startDate=this.value; markDraft('businesses')" /></div>
-                    <div><label class="field-label">Progress %</label><input ${dis} type="number" min="0" max="100" class="input" value="${b.sustainabilityPct}" oninput="getDraft('businesses').items[${i}].sustainabilityPct=Number(this.value); markDraft('businesses')" /></div>
-                  </div>
-                </div>
-              `).join('')}
-            </div>
-          </div>
+        <div class="card">
+          <h1 class="font-display text-xl font-bold text-forest">Job Creation projects</h1>
+          <p class="text-sm text-muted mt-2">The public Businesses page shows published database projects linked to Pillar_ID 3 (Job Creation). Manage which projects are public in Site Management &rarr; Published Projects.</p>
         </div>
       `;
     }
 
-    // 6. ACCOUNTABILITY EDITOR
+    // Accountability data is sourced from PostgreSQL; this page is read-only.
     function renderEditAccountability() {
-      const d = getDraft('accountability');
-      const dis = state.auth.role === 'Viewer' ? 'disabled' : '';
+      const data = state.accountabilityData;
       return `
-        ${renderPageEditorBar('accountability', 'Edit Accountability', 'Update total donations, fund allocation categories (live chart), and downloadable governance documents.', 'accountability')}
-        <div class="flex flex-col gap-5">
-          <div class="card grid grid-2">
-            <div><label class="field-label">Page Intro</label><textarea ${dis} rows="2" class="textarea" oninput="getDraft('accountability').intro=this.value; markDraft('accountability')">${esc(d.intro)}</textarea></div>
-            <div><label class="field-label">Total Donations Headline</label><input ${dis} class="input" value="${esc(d.totalHeadline)}" oninput="getDraft('accountability').totalHeadline=this.value; markDraft('accountability')" /></div>
+        <div class="flex flex-col gap-4">
+          <div class="card">
+            <h1 class="font-display text-xl font-bold text-forest">Accountability data</h1>
+            <p class="text-sm text-muted mt-2">Read-only database records: ${data.fundingCount} funding records, ${data.allocations.length} project allocations, and ${data.documents.length} accountability documents.</p>
           </div>
-
-          <div class="card flex flex-col gap-3">
-            <div class="flex justify-between items-center">
-              <h2 class="font-display font-bold text-forest text-base">Fund Allocation Categories (${d.allocations.length})</h2>
-              ${!dis ? `<button onclick="getDraft('accountability').allocations.push({label:'New Program Category',amount:5000}); markDraft('accountability'); render()" class="btn btn-mint btn-sm">+ Add Category</button>` : ''}
-            </div>
-            ${d.allocations.map((a, i) => `
-              <div class="flex flex-wrap gap-2 items-center">
-                <input ${dis} class="input flex-1" value="${esc(a.label)}" placeholder="Category Name" oninput="getDraft('accountability').allocations[${i}].label=this.value; markDraft('accountability')" />
-                <input ${dis} type="number" class="input" style="max-width:150px;" value="${a.amount}" placeholder="Amount ($)" oninput="getDraft('accountability').allocations[${i}].amount=Number(this.value); markDraft('accountability')" />
-                ${!dis ? `<button onclick="getDraft('accountability').allocations.splice(${i},1); markDraft('accountability'); render()" class="btn btn-danger btn-sm">Delete</button>` : ''}
-              </div>
-            `).join('')}
-          </div>
-
-          <div class="card flex flex-col gap-3">
-            <div class="flex justify-between items-center">
-              <h2 class="font-display font-bold text-forest text-base">Governance Docs &amp; Annual Reports (${d.docs.length})</h2>
-              ${!dis ? `<button onclick="getDraft('accountability').docs.push({title:'New Governance Document (PDF)',updated:'Dec 2026'}); markDraft('accountability'); render()" class="btn btn-mint btn-sm">+ Add Document</button>` : ''}
-            </div>
-            ${d.docs.map((doc, i) => `
-              <div class="flex flex-wrap gap-2 items-center">
-                <input ${dis} class="input flex-1" value="${esc(doc.title)}" placeholder="Document Title" oninput="getDraft('accountability').docs[${i}].title=this.value; markDraft('accountability')" />
-                <input ${dis} class="input" style="max-width:140px;" value="${esc(doc.updated)}" placeholder="Date" oninput="getDraft('accountability').docs[${i}].updated=this.value; markDraft('accountability')" />
-                ${!dis ? `<button onclick="getDraft('accountability').docs.splice(${i},1); markDraft('accountability'); render()" class="btn btn-danger btn-sm">Delete</button>` : ''}
-              </div>
-            `).join('')}
+          <div class="card">
+            <h2 class="font-display font-bold text-forest">Published documents</h2>
+            ${data.documents.length ? data.documents.map((document) => `<div class="text-sm text-muted mt-2">${esc(document.title)} · ${esc(document.type)}</div>`).join('') : `<p class="text-sm text-muted mt-2">No published accountability documents are available.</p>`}
           </div>
         </div>
       `;
@@ -1521,34 +1817,10 @@
 
     // 8. UNIVERSITY BOARD EDITOR
     function renderEditUniversity() {
-      const d = getDraft('university');
-      const dis = state.auth.role === 'Viewer' ? 'disabled' : '';
       return `
-        ${renderPageEditorBar('university', 'Edit University Board', 'Edit the page intro and add, edit, or remove open student capstone challenges.', 'university')}
-        <div class="flex flex-col gap-5">
-          <div class="card">
-            <label class="field-label">Page Intro</label>
-            <textarea ${dis} rows="2" class="textarea" oninput="getDraft('university').intro=this.value; markDraft('university')">${esc(d.intro)}</textarea>
-          </div>
-          <div class="card flex flex-col gap-3">
-            <div class="flex justify-between items-center">
-              <h2 class="font-display font-bold text-forest text-base">Open University Projects (${d.projects.length})</h2>
-              ${!dis ? `<button onclick="getDraft('university').projects.push({id:'UC-'+Date.now(),title:'New Student Challenge',pillar:'Education',funding:'$2,500',milestones:'2 milestones (Prototype, Handoff)'}); markDraft('university'); render()" class="btn btn-mint btn-sm">+ Add Project</button>` : ''}
-            </div>
-            ${d.projects.map((pr, i) => `
-              <div class="card-cream flex flex-col gap-2">
-                <div class="flex justify-between items-center"><span class="text-xs font-bold text-forest">Project #${i + 1}</span>${!dis ? `<button onclick="getDraft('university').projects.splice(${i},1); markDraft('university'); render()" class="btn btn-danger btn-sm">Delete</button>` : ''}</div>
-                <div class="grid grid-3">
-                  <input ${dis} class="input" value="${esc(pr.title)}" placeholder="Project Title" oninput="getDraft('university').projects[${i}].title=this.value; markDraft('university')" />
-                  <select ${dis} class="select" onchange="getDraft('university').projects[${i}].pillar=this.value; markDraft('university')">
-                    ${['Education','Basic Human Needs','Job Creation'].map((pl) => `<option ${pr.pillar===pl?'selected':''}>${pl}</option>`).join('')}
-                  </select>
-                  <input ${dis} class="input" value="${esc(pr.funding)}" placeholder="Funding" oninput="getDraft('university').projects[${i}].funding=this.value; markDraft('university')" />
-                </div>
-                <input ${dis} class="input" value="${esc(pr.milestones)}" placeholder="Milestones" oninput="getDraft('university').projects[${i}].milestones=this.value; markDraft('university')" />
-              </div>
-            `).join('')}
-          </div>
+        <div class="card">
+          <h1 class="font-display text-xl font-bold text-forest">University project board</h1>
+          <p class="text-sm text-muted mt-2">The current database schema has no university-project or capstone-opportunity table. The public page shows an empty state instead of the former sample records.</p>
         </div>
       `;
     }
@@ -1829,41 +2101,240 @@
     }
 
     // =========================================================================
-    // 10. FIELD REVIEW & AI DONOR UPDATES
+    // 10. PHOTO REVIEW, FIELD REVIEW & AI DONOR UPDATES
     // =========================================================================
+    function renderProjectPhoto(project, photo, canEdit) {
+      const preview = state.projectPhotoPreviews[photo.photoId] || {};
+      const status = photo.reviewStatus.toLowerCase();
+      const canApprove = photo.allConsentRecorded && photo.hasLocalImage && !!preview.url;
+      const existingPersonIds = new Set(photo.consentRecords.map((record) => record.personId));
+      const availablePeople = state.projectPeople.filter((person) => !existingPersonIds.has(person.personId));
+      return `
+        <article class="card-cream flex flex-col gap-3">
+          ${preview.url
+            ? `<img class="project-review-image" src="${esc(preview.url)}" alt="Review preview for ${esc(project.projectName)}" loading="lazy" decoding="async" />`
+            : `<div class="project-review-image project-review-placeholder">${esc(preview.error || (photo.hasLocalImage ? 'Loading photo preview…' : 'No valid local image is available.'))}</div>`}
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <strong class="font-display text-forest">Photo #${photo.photoId}</strong>
+            <span class="badge ${status === 'approved' ? 'badge-mint' : status === 'rejected' ? 'badge-coral' : 'badge-gold'}">${esc(photo.reviewStatus)}</span>
+          </div>
+          <div class="flex flex-wrap gap-3 items-center">
+            <label class="flex items-center gap-2 text-xs font-bold text-forest">
+              <input type="checkbox" ${photo.allConsentRecorded ? 'checked' : ''} ${canEdit ? '' : 'disabled'}
+                onchange="setPhotoConsentSummary(${photo.photoId}, this.checked)" />
+              All participant consent has been verified
+            </label>
+            <span class="text-xs text-muted">${photo.consentRecords.length} individual consent record${photo.consentRecords.length === 1 ? '' : 's'}</span>
+          </div>
+          ${!photo.allConsentRecorded
+            ? `<p class="text-xs" style="color:#92400E;">Public use and approval remain blocked until an Admin verifies consent for everyone pictured.</p>`
+            : !preview.url
+              ? `<p class="text-xs" style="color:#92400E;">Approval is blocked because a valid local image preview is unavailable.</p>`
+              : ''}
+          <div class="flex flex-wrap gap-2">
+            ${status !== 'approved' ? `<button onclick="reviewProjectPhoto(${photo.photoId}, 'Approved')" class="btn btn-primary btn-sm" ${canEdit && canApprove ? '' : 'disabled'}>Approve photo</button>` : ''}
+            ${status !== 'rejected' ? `<button onclick="reviewProjectPhoto(${photo.photoId}, 'Rejected')" class="btn btn-danger btn-sm" ${canEdit ? '' : 'disabled'}>Reject</button>` : ''}
+            ${status !== 'pending' ? `<button onclick="reviewProjectPhoto(${photo.photoId}, 'Pending')" class="btn btn-outline btn-sm" ${canEdit ? '' : 'disabled'}>Mark pending</button>` : ''}
+          </div>
+
+          <div class="border-top" style="border-top:1px solid var(--sage);padding-top:12px;">
+            <h4 class="text-xs font-bold uppercase text-forest mb-2">Individual consent records</h4>
+            ${photo.consentRecords.length ? photo.consentRecords.map((record) => `
+              <div class="card flex flex-col gap-2 mb-2" style="padding:12px;">
+                <strong class="text-xs text-forest">${esc(record.personName || `Person ${record.personId}`)} · Consent #${record.consentId}</strong>
+                <div class="grid grid-3">
+                  <div>
+                    <label class="field-label" for="consent-giver-${record.consentId}">Consent given by</label>
+                    <input id="consent-giver-${record.consentId}" class="input" value="${esc(getProjectFormValue(`consent-giver-${record.consentId}`, record.consentGivenBy))}" ${canEdit ? '' : 'disabled'}
+                      oninput="setProjectFormValue('consent-giver-${record.consentId}', this.value)" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="consent-date-${record.consentId}">Consent date</label>
+                    <input id="consent-date-${record.consentId}" type="date" class="input" value="${esc(getProjectFormValue(`consent-date-${record.consentId}`, record.consentDate))}" ${canEdit ? '' : 'disabled'}
+                      oninput="setProjectFormValue('consent-date-${record.consentId}', this.value)" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="consent-guardian-${record.consentId}">Guardian name (if applicable)</label>
+                    <input id="consent-guardian-${record.consentId}" class="input" value="${esc(getProjectFormValue(`consent-guardian-${record.consentId}`, record.guardianName))}" ${canEdit ? '' : 'disabled'}
+                      oninput="setProjectFormValue('consent-guardian-${record.consentId}', this.value)" />
+                  </div>
+                </div>
+                ${canEdit ? `<div class="flex gap-2"><button onclick="savePhotoConsent(${photo.photoId}, ${record.consentId})" class="btn btn-primary btn-sm">Save consent record</button><button onclick="deletePhotoConsent(${photo.photoId}, ${record.consentId})" class="btn btn-danger btn-sm">Delete record</button></div>` : ''}
+              </div>
+            `).join('') : `<p class="text-xs text-muted mb-2">No individual consent records are linked to this photo.</p>`}
+            ${canEdit ? availablePeople.length ? `
+              <form class="card flex flex-col gap-2 mt-3" style="padding:12px;" onsubmit="addPhotoConsent(event, ${photo.photoId})">
+                <strong class="text-xs text-forest">Add a consent record for an existing person</strong>
+                <select id="consent-person-${photo.photoId}" class="select" required
+                  onchange="setProjectFormValue('consent-person-${photo.photoId}', this.value)">
+                  <option value="">Select person</option>
+                  ${availablePeople.map((person) => `<option value="${person.personId}" ${String(getProjectFormValue(`consent-person-${photo.photoId}`, '')) === String(person.personId) ? 'selected' : ''}>${esc(person.personName)} (ID ${person.personId})</option>`).join('')}
+                </select>
+                <div class="grid grid-3">
+                  <div>
+                    <label class="field-label" for="consent-giver-${photo.photoId}">Consent given by</label>
+                    <input id="consent-giver-${photo.photoId}" class="input" required value="${esc(getProjectFormValue(`consent-giver-${photo.photoId}`, ''))}"
+                      oninput="setProjectFormValue('consent-giver-${photo.photoId}', this.value)" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="consent-date-${photo.photoId}">Consent date</label>
+                    <input id="consent-date-${photo.photoId}" type="date" class="input" required value="${esc(getProjectFormValue(`consent-date-${photo.photoId}`, ''))}"
+                      oninput="setProjectFormValue('consent-date-${photo.photoId}', this.value)" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="consent-guardian-${photo.photoId}">Guardian name (if applicable)</label>
+                    <input id="consent-guardian-${photo.photoId}" class="input" value="${esc(getProjectFormValue(`consent-guardian-${photo.photoId}`, ''))}"
+                      oninput="setProjectFormValue('consent-guardian-${photo.photoId}', this.value)" />
+                  </div>
+                </div>
+                <button type="submit" class="btn btn-mint btn-sm" style="align-self:flex-start;">Add consent record</button>
+              </form>
+            ` : `<p class="text-xs text-muted mt-2">No other existing people are available to add to this photo.</p>` : ''}
+          </div>
+        </article>
+      `;
+    }
+
+    function renderProjectEntry(project, entry, index, canEdit) {
+      const entryId = entry.entryId;
+      return `
+        <article class="card-cream flex flex-col gap-3">
+          <div class="flex flex-wrap justify-between items-center gap-2">
+            <h3 class="font-display font-bold text-forest">Entry #${entryId}${index === 0 ? ' · Latest' : ''}</h3>
+            <span class="text-xs text-muted">${esc(formatProjectDate(entry.entryTimestamp))}</span>
+          </div>
+          <div class="grid grid-3">
+            <div>
+              <label class="field-label" for="entry-timestamp-${entryId}">Entry date &amp; time</label>
+              <input id="entry-timestamp-${entryId}" type="datetime-local" class="input" value="${esc(getProjectFormValue(`entry-timestamp-${entryId}`, formatDateTimeLocal(entry.entryTimestamp)))}" ${canEdit ? '' : 'disabled'}
+                oninput="setProjectFormValue('entry-timestamp-${entryId}', this.value)" />
+            </div>
+            <div>
+              <label class="field-label" for="entry-type-${entryId}">Entry type</label>
+              <input id="entry-type-${entryId}" class="input" value="${esc(getProjectFormValue(`entry-type-${entryId}`, entry.entryType))}" ${canEdit ? '' : 'disabled'}
+                oninput="setProjectFormValue('entry-type-${entryId}', this.value)" />
+            </div>
+            <div>
+              <label class="field-label" for="entry-gps-${entryId}">GPS (latitude, longitude)</label>
+              <input id="entry-gps-${entryId}" class="input" value="${esc(getProjectFormValue(`entry-gps-${entryId}`, entry.locationGps))}" ${canEdit ? '' : 'disabled'}
+                oninput="setProjectFormValue('entry-gps-${entryId}', this.value)" />
+            </div>
+            <div>
+              <label class="field-label" for="entry-people-${entryId}">People served</label>
+              <input id="entry-people-${entryId}" type="number" min="0" step="1" class="input" value="${esc(getProjectFormValue(`entry-people-${entryId}`, entry.peopleServed))}" ${canEdit ? '' : 'disabled'}
+                oninput="setProjectFormValue('entry-people-${entryId}', this.value)" />
+            </div>
+            <div>
+              <label class="field-label" for="entry-employees-${entryId}">Employees</label>
+              <input id="entry-employees-${entryId}" type="number" min="0" step="1" class="input" value="${esc(getProjectFormValue(`entry-employees-${entryId}`, entry.employees))}" ${canEdit ? '' : 'disabled'}
+                oninput="setProjectFormValue('entry-employees-${entryId}', this.value)" />
+            </div>
+            <div>
+              <label class="field-label" for="entry-hours-${entryId}">Hours</label>
+              <input id="entry-hours-${entryId}" type="number" min="0" step="0.01" class="input" value="${esc(getProjectFormValue(`entry-hours-${entryId}`, entry.hours))}" ${canEdit ? '' : 'disabled'}
+                oninput="setProjectFormValue('entry-hours-${entryId}', this.value)" />
+            </div>
+            <div>
+              <label class="field-label" for="entry-revenue-${entryId}">Monthly revenue</label>
+              <input id="entry-revenue-${entryId}" type="number" min="0" step="0.01" class="input" value="${esc(getProjectFormValue(`entry-revenue-${entryId}`, entry.monthlyRevenue))}" ${canEdit ? '' : 'disabled'}
+                oninput="setProjectFormValue('entry-revenue-${entryId}', this.value)" />
+            </div>
+            <div style="grid-column:span 2;">
+              <label class="field-label" for="entry-note-${entryId}">Internal entry note</label>
+              <textarea id="entry-note-${entryId}" rows="2" class="textarea" ${canEdit ? '' : 'disabled'}
+                oninput="setProjectFormValue('entry-note-${entryId}', this.value)">${esc(getProjectFormValue(`entry-note-${entryId}`, entry.note))}</textarea>
+            </div>
+          </div>
+          ${canEdit ? `<button onclick="saveProjectEntry(${entryId})" class="btn btn-primary btn-sm" style="align-self:flex-start;">Save entry</button>` : ''}
+          <div>
+            <h4 class="font-display font-bold text-forest text-sm mb-2">Photos (${entry.photos.length})</h4>
+            ${entry.photos.length
+              ? `<div class="grid grid-2">${entry.photos.map((photo) => renderProjectPhoto(project, photo, canEdit)).join('')}</div>`
+              : `<p class="text-xs text-muted">No photos are attached to this entry.</p>`}
+          </div>
+        </article>
+      `;
+    }
+
     function renderFieldReview() {
-      const canEdit = state.auth.role !== 'Viewer';
+      if (state.auth.role !== 'Admin') {
+        return `
+          <div class="card">
+            <h1 class="font-display text-2xl font-bold text-forest">Field Review</h1>
+            <p class="text-sm text-muted mt-2">Only Admins can view or edit project records and photo consent information.</p>
+          </div>
+        `;
+      }
+      if (state.projectWorkspaceStatus === 'loading' || state.projectWorkspaceStatus === 'unloaded') {
+        return `<div class="card text-sm text-muted">Loading projects, entries, and photos…</div>`;
+      }
+      if (state.projectWorkspaceStatus === 'error') {
+        return `<div class="card"><p class="text-sm" style="color:#B91C1C;">Could not load project records: ${esc(state.projectWorkspaceError)}</p><button onclick="loadProjectWorkspace(true)" class="btn btn-outline btn-sm mt-3">Retry</button></div>`;
+      }
+
+      const canEdit = state.auth.role === 'Admin';
       return `
         <div class="flex flex-col gap-5">
           <div class="flex flex-wrap justify-between items-center gap-2">
-            <div><h1 class="font-display text-2xl font-bold text-forest">Field Review</h1><p class="text-xs text-muted">Approving an entry immediately increments Public Home counters and adds a pin to the Impact Map.</p></div>
-            <button onclick="goPublic('map')" class="btn btn-outline btn-sm">View Impact Map &#8599;</button>
-          </div>
-          ${state.fieldEntries.map((fe) => `
-            <div class="card flex flex-wrap justify-between items-center gap-4" style="${fe.status==='Pending'?'border-color:#D97706;':''}">
-              <div class="flex-1">
-                <div class="flex items-center gap-2 flex-wrap">
-                  <span class="font-mono text-xs text-muted">${esc(fe.id)}</span>
-                  <strong class="font-display text-forest">${esc(fe.project)}</strong>
-                  <span class="badge ${fe.status==='Approved'?'badge-mint':fe.status==='Rejected'?'badge-coral':'badge-gold'}">${esc(fe.status)}</span>
-                </div>
-                <div class="text-xs text-muted mt-1">${esc(fe.province)} &middot; ${esc(fe.pillar)} &middot; GPS: ${esc(fe.gps)}</div>
-                <p class="text-sm mt-2">${esc(fe.note)}</p>
-              </div>
-              <div class="flex gap-2">
-                ${fe.status === 'Pending' && canEdit ? `
-                  <button onclick="setFieldStatus('${fe.id}','Approved')" class="btn btn-primary btn-sm">Approve &amp; Publish</button>
-                  <button onclick="setFieldStatus('${fe.id}','Rejected')" class="btn btn-danger btn-sm">Reject</button>
-                ` : `<span class="text-xs font-bold text-forest">${fe.status === 'Approved' ? 'Live on Public Site &#10003;' : esc(fe.status)}</span>`}
-              </div>
+            <div>
+              <h1 class="font-display text-2xl font-bold text-forest">Field Review · Projects</h1>
+              <p class="text-xs text-muted">Review all projects and every entry, grouped by project. Mark a project available here; choose which available projects are public in Published Projects.</p>
             </div>
-          `).join('')}
+            <button onclick="loadProjectWorkspace(true)" class="btn btn-outline btn-sm">Refresh records</button>
+          </div>
+          <div class="card-mint text-xs text-forest">
+            Photo previews and individual consent records are admin-only. Changing individual consent resets the all-consent confirmation and returns any approved photo to Pending. The demo role is not server-authenticated; do not expose this prototype publicly.
+          </div>
+          ${state.projectWorkspace.length
+            ? state.projectWorkspace.map((project) => `
+              <section class="card flex flex-col gap-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 class="font-display text-xl font-bold text-forest">${esc(project.projectName)}</h2>
+                    <div class="text-xs text-muted">Project #${project.projectId} · ${esc(project.pillarName)} · ${project.entries.length} entries</div>
+                  </div>
+                  <span id="project-availability-badge-${project.projectId}" class="badge ${project.availableForPublish ? 'badge-mint' : 'badge-gray'}">
+                    ${project.availableForPublish ? 'Available to publish' : 'Not available to publish'}
+                  </span>
+                </div>
+                <div class="grid grid-2">
+                  <div>
+                    <label class="field-label" for="project-name-${project.projectId}">Project name</label>
+                    <input id="project-name-${project.projectId}" class="input" value="${esc(getProjectFormValue(`project-name-${project.projectId}`, project.projectName))}" ${canEdit ? '' : 'disabled'}
+                      oninput="setProjectFormValue('project-name-${project.projectId}', this.value)" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="project-pillar-${project.projectId}">Pillar</label>
+                    <select id="project-pillar-${project.projectId}" class="select" ${canEdit ? '' : 'disabled'}
+                      onchange="setProjectFormValue('project-pillar-${project.projectId}', this.value)">
+                      ${state.projectPillars.map((pillar) => `<option value="${pillar.pillarId}" ${Number(getProjectFormValue(`project-pillar-${project.projectId}`, project.pillarId)) === pillar.pillarId ? 'selected' : ''}>${esc(pillar.pillarName)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div style="grid-column:1/-1;">
+                    <label class="field-label" for="project-description-${project.projectId}">Brief public description (max 500 characters)</label>
+                    <textarea id="project-description-${project.projectId}" rows="2" maxlength="500" class="textarea" ${canEdit ? '' : 'disabled'}
+                      oninput="setProjectFormValue('project-description-${project.projectId}', this.value)">${esc(getProjectFormValue(`project-description-${project.projectId}`, project.projectDescription))}</textarea>
+                  </div>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <label class="flex items-center gap-2 text-xs font-bold text-forest">
+                    <input type="checkbox" ${project.availableForPublish ? 'checked' : ''} ${canEdit ? '' : 'disabled'}
+                      onchange="setProjectAvailability(${project.projectId}, this.checked)" />
+                    Available in the Published Projects selector
+                  </label>
+                  ${canEdit ? `<button onclick="saveProjectRecord(${project.projectId})" class="btn btn-primary btn-sm">Save project &amp; entries</button>` : ''}
+                </div>
+                <div class="flex flex-col gap-3">
+                  <h3 class="font-display font-bold text-forest">Project entries</h3>
+                  ${project.entries.length
+                    ? project.entries.map((entry, index) => renderProjectEntry(project, entry, index, canEdit)).join('')
+                    : `<p class="text-sm text-muted">No entries are recorded for this project.</p>`}
+                </div>
+              </section>
+            `).join('')
+            : `<div class="card text-center text-muted">No database projects are available.</div>`}
         </div>
       `;
-    }
-    function setFieldStatus(id, st) {
-      const fe = state.fieldEntries.find((x) => x.id === id);
-      if (fe) { fe.status = st; showToast(`${fe.id} marked ${st}!`, st === 'Approved' ? 'success' : 'info'); render(); }
     }
 
     function renderAiDonorUpdates() {
@@ -1889,16 +2360,36 @@
     // =========================================================================
     // 11. MAIN RENDER LOOP
     // =========================================================================
-    function render() {
+    function render(preserveScroll = false) {
       const root = document.getElementById('app');
+      const scrollX = preserveScroll ? window.scrollX : 0;
+      const scrollY = preserveScroll ? window.scrollY : 0;
+      if (impactMap) {
+        impactMap.remove();
+        impactMap = null;
+      }
       if (state.mode === 'login') root.innerHTML = renderLogin();
       else if (state.mode === 'admin') root.innerHTML = renderAdminShell();
       else root.innerHTML = renderPublicShell();
+      if (state.mode === 'public' && state.publicPage === 'map') initializeImpactMap();
+      if (preserveScroll) {
+        requestAnimationFrame(() => {
+          const previousScrollBehavior = document.documentElement.style.scrollBehavior;
+          document.documentElement.style.scrollBehavior = 'auto';
+          window.scrollTo(scrollX, scrollY);
+          document.documentElement.style.scrollBehavior = previousScrollBehavior;
+        });
+      }
     }
     function initializeApp() {
       const root = document.getElementById('app');
       const mode = root.dataset.mode;
       const page = root.dataset.page;
+      const fieldOfficerCount = Number(root.dataset.fieldOfficerCount);
+      if (!Number.isSafeInteger(fieldOfficerCount) || fieldOfficerCount < 0) {
+        throw new Error('The Field Officer count was not provided by the server.');
+      }
+      state.fieldOfficerCount = fieldOfficerCount;
       if (mode === 'admin' && !state.auth.isLoggedIn) {
         state.mode = 'login';
         updateUrl('/login', true);

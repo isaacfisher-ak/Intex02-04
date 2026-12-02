@@ -1,0 +1,418 @@
+{
+  "live": {
+    "home": {
+      "heroTitle": "Empowering Communities Across the Solomon Islands",
+      "heroSubtitle": "Through education, clean water & shelter, and locally-run small businesses, we partner with Solomon Islanders to build lasting self-reliance.",
+      "ctaText": "Get Involved",
+      "missionStatement": "Solomon Rise & Care Association (SRCA) walks alongside local villages to expand classrooms, deliver clean water, and launch community-owned businesses.",
+      "asOfDate": "Dec 1, 2026",
+      "pillarSummaries": {
+        "Education": "Equipping rural villages with solar-lit learning spaces, local teachers, and offline educational tools.",
+        "Basic Human Needs": "Delivering clean gravity-fed water stations and cyclone-resilient shelter to underserved coastal communities.",
+        "Job Creation": "Launching community-owned small businesses that hire and train local staff before transitioning to independent ownership."
+      },
+      "faqs": [
+        {
+          "q": "How are projects selected for the public site?",
+          "a": "Site management selects projects in a draft. An Admin must approve and publish that draft before projects appear on public pages."
+        },
+        {
+          "q": "Where do project details come from?",
+          "a": "Project names and pillars come from the database. Public project details use the latest database entry for each project."
+        },
+        {
+          "q": "Why are some pages empty?",
+          "a": "Some information, such as business profiles and university opportunities, is not represented in the current database schema."
+        }
+      ]
+    },
+    "about": {
+      "history": "Established in 2025 by a couple serving a mission in the Solomon Islands, Solomon Rise & Care Association (SRCA) has grown into a locally anchored charitable association employing ~115 staff across Guadalcanal, Malaita, and Western Province.",
+      "legalStatus": "Registered Non-Profit Charitable Association in the Solomon Islands with US donor partnership governance and annual independent financial review.",
+      "board": [
+        {
+          "name": "Corey and Janis Lindley",
+          "role": "Co-Founders & Board Chairs",
+          "bio": "Corey and Janis Lindley have spent decades helping families around the world build lives of dignity and self-reliance. Together, and with support of local Solomon Islander citizens, they founded and continue to fund Solomon Rise & Care Association (SRCA) to solve the complex set of humanitarian issues they observed while living in the Solomon Islands on an 18-month mission for the Church of Jesus Christ of Latter-day Saints.\n\nCorey built his career scaling multiple billion-dollar businesses in the wellness industry, including Nu Skin Enterprises (NYSE: NUS) where he was CFO and doTERRA International where he served as both CFO and CEO. Janis previously founded and supports several charities including Bridle Up Hope Mapleton, an equine therapy non-profit focused entity that blends the healing power of connecting with horses with the proven principles of The 7 Habits® to create life-changing experiences for girls and women.\n\nThey love the people in the Solomon Islands and know that God loves them too. They feel a deep sense of stewardship over the resources that God has blessed them with and are committed to using a portion of those resources to help uplift communities in the Solomon Islands.\n\nCorey and Janis have 8 children and 31 grandchildren, and they enjoy running, horse riding, golf, and spending time with their family"
+        },
+        {
+          "name": "David Kera",
+          "role": "Honiara Operations Director",
+          "bio": "Oversees ~115 local staff, small business launches, and provincial field logistics."
+        },
+        {
+          "name": "Sarah Jenkins",
+          "role": "US Donor & Partner Relations",
+          "bio": "Coordinates institutional funders, university capstone teams, and annual reporting."
+        },
+        {
+          "name": "Mary Kolo",
+          "role": "Clean Water & Field Lead",
+          "bio": "Leads gravity-fed water engineering and village consent protocols across Malaita and Guadalcanal."
+        }
+      ],
+      "partners": [
+        "BYU Marriott Global Impact Lab",
+        "Pacific Horizon Foundation",
+        "Honiara Community Health",
+        "Pacific Skills Hub"
+      ]
+    },
+    "work": {
+      "featuredProjectIds": [
+        1,
+        2,
+        3
+      ]
+    },
+    "map": {
+      "headline": "Solomon Islands Impact Map",
+      "intro": "Markers are shown for projects published by site management and use GPS coordinates from each project's latest database entry.",
+      "pinNotes": {}
+    },
+    "businesses": {
+      "intro": "Our job-creation model launches local small businesses and hires community members so they build lasting career and management skills.",
+      "items": [
+        {
+          "id": "BIZ-1",
+          "name": "Honiara Timber & Joinery",
+          "description": "Produces school desks, cyclone-resilient house framing, and local furniture.",
+          "employees": 24,
+          "startDate": "Mar 2025",
+          "sustainabilityPct": 86,
+          "theme": "jobs"
+        },
+        {
+          "id": "BIZ-2",
+          "name": "Solomon Fresh Ice & Cold Chain",
+          "description": "Solar-powered ice blocks helping coastal fishermen preserve daily catch for market.",
+          "employees": 16,
+          "startDate": "Jul 2025",
+          "sustainabilityPct": 72,
+          "theme": "water"
+        },
+        {
+          "id": "BIZ-3",
+          "name": "Guadalcanal Market Gardens",
+          "description": "Sustainable produce farm supplying fresh vegetables to Honiara schools and markets.",
+          "employees": 21,
+          "startDate": "Nov 2025",
+          "sustainabilityPct": 61,
+          "theme": "shelter"
+        }
+      ]
+    },
+    "accountability": {
+      "intro": "We publish transparent fund allocations, annual impact reports, and governance documents so donors and institutional funders can verify every dollar.",
+      "totalHeadline": "$58,400",
+      "allocations": [
+        {
+          "label": "Education & Village Classrooms",
+          "amount": 19850
+        },
+        {
+          "label": "Clean Water & Shelter Stations",
+          "amount": 18100
+        },
+        {
+          "label": "Small Business Job Creation",
+          "amount": 15770
+        },
+        {
+          "label": "Operations & Local Governance",
+          "amount": 4680
+        }
+      ],
+      "docs": [
+        {
+          "title": "2026 Annual Impact Report (PDF)",
+          "updated": "Nov 2026"
+        },
+        {
+          "title": "SRCA Governance & Board Charter",
+          "updated": "Oct 2026"
+        },
+        {
+          "title": "Audited Financial Summary FY26",
+          "updated": "Nov 2026"
+        }
+      ]
+    },
+    "involved": {
+      "intro": "Choose a partnership path below to pre-fill the inquiry form. Every submission routes directly into SRCA's staff for rapid follow-up.",
+      "pathways": [
+        {
+          "type": "Donor",
+          "title": "Donors & Funders",
+          "description": "Fund clean water stations, village classrooms, or small business launches.",
+          "buttonLabel": "Start Donor Inquiry"
+        },
+        {
+          "type": "University",
+          "title": "Universities",
+          "description": "Sponsor student capstone teams to solve real engineering & literacy challenges.",
+          "buttonLabel": "Propose University Project"
+        },
+        {
+          "type": "Business",
+          "title": "Businesses & NGOs",
+          "description": "Partner with mentorship, equipment, or co-funded community initiatives.",
+          "buttonLabel": "Partner as a Business"
+        }
+      ]
+    },
+    "university": {
+      "intro": "Open real-world problems for university student teams. Approved teams receive milestone-based funding with progress reports at each stage.",
+      "projects": [
+        {
+          "id": "UC-1",
+          "title": "Low-Cost Solar Water Pump Telemetry",
+          "pillar": "Basic Human Needs",
+          "funding": "$3,500",
+          "milestones": "3 milestones (Prototype, Field Test, Handoff)"
+        },
+        {
+          "id": "UC-2",
+          "title": "Offline Pijin & English Literacy App",
+          "pillar": "Education",
+          "funding": "$2,800",
+          "milestones": "3 milestones (UX, Offline Sync, Pilot)"
+        },
+        {
+          "id": "UC-3",
+          "title": "Small Business Cashflow Ledger (SMS)",
+          "pillar": "Job Creation",
+          "funding": "$2,200",
+          "milestones": "2 milestones (MVP, Honiara Training)"
+        }
+      ]
+    },
+    "contact": {
+      "officeLocation": "Mendana Ave, Honiara, Solomon Islands & Provo, UT (US Partner Office)",
+      "footerTagline": "Established in 2025. Serving communities across the Solomon Islands through education, clean water & shelter, and local job creation.",
+      "contacts": [
+        {
+          "name": "Sarah Jenkins",
+          "role": "US Donor & Partner Relations",
+          "email": "donors@srca.org",
+          "phone": "+1 (801) 555-0140"
+        },
+        {
+          "name": "David Kera",
+          "role": "Honiara Operations Director",
+          "email": "honiara@srca.org",
+          "phone": "+677 21904 (Solomon Islands)"
+        }
+      ]
+    }
+  },
+  "drafts": {},
+  "hasDraft": {
+    "about": false,
+    "involved": false,
+    "work": false
+  },
+  "versionHistory": {
+    "home": [
+      {
+        "ts": "Nov 30, 2026 9:15 AM",
+        "by": "Jordan Davis",
+        "note": "Initial launch snapshot",
+        "data": {
+          "heroTitle": "Empowering Communities Across the Solomon Islands",
+          "heroSubtitle": "Through education, clean water & shelter, and locally-run small businesses, we partner with Solomon Islanders to build lasting self-reliance.",
+          "ctaText": "Get Involved",
+          "missionStatement": "Solomon Rise & Care Association (SRCA) walks alongside local villages to expand classrooms, deliver clean water, and launch community-owned businesses.",
+          "asOfDate": "Dec 1, 2026",
+          "pillarSummaries": {
+            "Education": "Equipping rural villages with solar-lit learning spaces, local teachers, and offline educational tools.",
+            "Basic Human Needs": "Delivering clean gravity-fed water stations and cyclone-resilient shelter to underserved coastal communities.",
+            "Job Creation": "Launching community-owned small businesses that hire and train local staff before transitioning to independent ownership."
+          },
+          "faqs": [
+            {
+              "q": "How are headline impact numbers calculated?",
+              "a": "Every counter on this page is calculated automatically from approved field entries recorded by SRCA staff in the Solomon Islands â€” never typed in manually."
+            },
+            {
+              "q": "How does SRCAâ€™s job-creation model work?",
+              "a": "We start small local businesses and hire community members first, teaching job and management skills before transitioning to independent ownership."
+            },
+            {
+              "q": "How can universities or businesses partner with SRCA?",
+              "a": "Visit Get Involved or our University Project Board to propose a partnership or apply for a milestone-funded student capstone project."
+            }
+          ]
+        }
+      }
+    ],
+    "about": [
+      {
+        "ts": "Dec 2, 2026 12:37 PM",
+        "by": "Jordan Davis",
+        "note": "Published update to about",
+        "data": {
+          "history": "Established in 2025 by a couple serving a mission in the Solomon Islands, Solomon Rise & Care Association (SRCA) has grown into a locally anchored charitable association employing ~115 staff across Guadalcanal, Malaita, and Western Province.",
+          "legalStatus": "Registered Non-Profit Charitable Association in the Solomon Islands with US donor partnership governance and annual independent financial review.",
+          "board": [
+            {
+              "name": "Mark & Lisa Bennett",
+              "role": "Co-Founders & Board Chairs",
+              "bio": "Founded SRCA in 2025 while serving in Honiara; lead donor stewardship and strategic governance."
+            },
+            {
+              "name": "David Kera",
+              "role": "Honiara Operations Director",
+              "bio": "Oversees ~115 local staff, small business launches, and provincial field logistics."
+            },
+            {
+              "name": "Sarah Jenkins",
+              "role": "US Donor & Partner Relations",
+              "bio": "Coordinates institutional funders, university capstone teams, and annual reporting."
+            },
+            {
+              "name": "Mary Kolo",
+              "role": "Clean Water & Field Lead",
+              "bio": "Leads gravity-fed water engineering and village consent protocols across Malaita and Guadalcanal."
+            }
+          ],
+          "partners": [
+            "BYU Marriott Global Impact Lab",
+            "Pacific Horizon Foundation",
+            "Honiara Community Health",
+            "Pacific Skills Hub"
+          ]
+        }
+      }
+    ],
+    "involved": [
+      {
+        "ts": "Dec 2, 2026 2:03 PM",
+        "by": "Jordan Davis",
+        "note": "Published update to involved",
+        "data": {
+          "intro": "Choose a partnership path below to pre-fill the inquiry form. Every submission routes directly into SRCAâ€™s CRM for rapid follow-up.",
+          "pathways": [
+            {
+              "type": "Donor",
+              "title": "Donors & Funders",
+              "description": "Fund clean water stations, village classrooms, or small business launches.",
+              "buttonLabel": "Start Donor Inquiry"
+            },
+            {
+              "type": "University",
+              "title": "Universities",
+              "description": "Sponsor student capstone teams to solve real engineering & literacy challenges.",
+              "buttonLabel": "Propose University Project"
+            },
+            {
+              "type": "Business",
+              "title": "Businesses & NGOs",
+              "description": "Partner with mentorship, equipment, or co-funded community initiatives.",
+              "buttonLabel": "Partner as a Business"
+            }
+          ]
+        }
+      }
+    ],
+    "work": [
+      {
+        "ts": "Dec 2, 2026 2:56 PM",
+        "by": "Jordan Davis",
+        "note": "Published update to work",
+        "data": {
+          "pillars": {
+            "Education": {
+              "intro": "Expanding access to quality primary education and solar-lit village classrooms across rural provinces.",
+              "goals": [
+                "Build 12 solar-lit village learning hubs by 2027",
+                "Train 35 local community teachers",
+                "Deploy offline literacy tablets in Pijin & English"
+              ],
+              "projects": [
+                "Malaita Village Learning Hub (642 students)",
+                "Isabel Coastal Classroom Expansion (Buala)"
+              ]
+            },
+            "Basic Human Needs": {
+              "intro": "Providing reliable gravity-fed clean drinking water and cyclone-resilient family shelter.",
+              "goals": [
+                "Maintain 50+ community water filtration stations",
+                "Ensure 100% quarterly water turbidity testing",
+                "Construct 25 cyclone-resistant family homes"
+              ],
+              "projects": [
+                "East Guadalcanal Clean Water Network (34 stations)",
+                "Western Province Rainwater & Shelter (19 stations)"
+              ]
+            },
+            "Job Creation": {
+              "intro": "Starting sustainable local businesses that hire community members and build lasting career skills.",
+              "goals": [
+                "Transition 3 SRCA startups to 100% self-sustaining revenue",
+                "Employ 80+ local community members",
+                "Provide bookkeeping & management mentorship"
+              ],
+              "projects": [
+                "Honiara Timber & Joinery",
+                "Solomon Fresh Ice & Cold Chain",
+                "Guadalcanal Market Gardens"
+              ]
+            }
+          },
+          "stories": [
+            {
+              "id": "ST-1",
+              "title": "Learning Closer to Home",
+              "pillar": "Education",
+              "description": "A solar-lit village learning space in Malaita helps 140 children continue primary education locally.",
+              "theme": "education",
+              "status": "Published",
+              "consent": "Recorded",
+              "consentDate": "2026-10-12",
+              "childGuardian": true,
+              "guardianName": "Parent Council (Signed)"
+            },
+            {
+              "id": "ST-2",
+              "title": "Clean Water, Stronger Community",
+              "pillar": "Basic Human Needs",
+              "description": "Gravity-fed filtration brings reliable safe drinking water to 320 residents in East Guadalcanal.",
+              "theme": "water",
+              "status": "Published",
+              "consent": "Recorded",
+              "consentDate": "2026-11-02",
+              "childGuardian": false,
+              "guardianName": "N/A"
+            },
+            {
+              "id": "ST-3",
+              "title": "Building Skills Through Local Work",
+              "pillar": "Job Creation",
+              "description": "Honiara Timber & Joinery trains 18 young adults in carpentry, bookkeeping, and customer service.",
+              "theme": "jobs",
+              "status": "Published",
+              "consent": "Recorded",
+              "consentDate": "2026-11-14",
+              "childGuardian": false,
+              "guardianName": "N/A"
+            },
+            {
+              "id": "ST-4",
+              "title": "A Safer Place to Call Home",
+              "pillar": "Basic Human Needs",
+              "description": "Families in Western Province complete cyclone-resistant timber homes with rainwater catchment.",
+              "theme": "shelter",
+              "status": "In review",
+              "consent": "Pending",
+              "consentDate": "â€”",
+              "childGuardian": true,
+              "guardianName": "Awaiting guardian signature"
+            }
+          ],
+          "featuredProjectIds": []
+        }
+      }
+    ]
+  }
+}

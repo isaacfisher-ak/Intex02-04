@@ -7,14 +7,19 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
 <body>
-  <div id="app" data-mode="<%= initialMode %>" data-page="<%= initialPage %>"></div>
+  <div id="app" data-mode="<%= initialMode %>" data-page="<%= initialPage %>" data-field-officer-count="<%= fieldOfficerCount %>"></div>
+  <script id="site-content-data" type="application/json"><%- siteContentJson %></script>
+  <script id="site-projects-data" type="application/json"><%- siteProjectsJson %></script>
+  <script id="accountability-data" type="application/json"><%- accountabilityDataJson %></script>
   <div id="modal-backdrop" class="modal-backdrop" onclick="if(event.target===this) closeModal()">
     <div id="modal-panel" class="modal-panel"></div>
   </div>
   <div id="toast-wrap" class="toast-wrap"></div>
+  <script src="/vendor/leaflet/leaflet.js" defer></script>
   <script src="/js/app.js" defer></script>
 </body>
 </html>

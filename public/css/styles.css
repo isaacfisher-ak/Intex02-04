@@ -74,12 +74,14 @@
     .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .grid-map { grid-template-columns: 7fr 5fr; }
+    .impact-map { position: relative; width: 100%; height: 440px; overflow: hidden; border-radius: 10px; background: #E5E7EB; }
     @media (max-width: 960px) {
       .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .grid-3, .grid-map { grid-template-columns: 1fr; }
     }
     @media (max-width: 680px) {
       .grid-2, .grid-4 { grid-template-columns: 1fr; }
+      .impact-map { height: 360px; }
     }
 
     /* Typography & Colors */
@@ -193,6 +195,9 @@
       box-shadow: 0 0 0 3px rgba(14, 69, 50, 0.12);
     }
     .textarea { resize: vertical; line-height: 1.5; }
+    .rendered-paragraph + .rendered-paragraph { margin-top: 0.75em; }
+    .cms-page-editor .textarea { transition: min-height 0.15s ease; }
+    .cms-page-editor.cms-text-large .textarea { min-height: 240px; }
     .check-pill {
       display: inline-flex;
       align-items: center;
@@ -439,9 +444,6 @@
       max-width: 360px;
     }
     @keyframes fadeUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
-    @keyframes pulsePin { 0%, 100% { transform: scale(1); opacity: 0.7; } 50% { transform: scale(1.75); opacity: 0; } }
-    .pin-pulse { transform-box: fill-box; transform-origin: center; animation: pulsePin 2.3s infinite; }
-
     /* FAQ Accordion */
     details.faq-item {
       background: var(--white);
@@ -469,4 +471,30 @@
       justify-content: space-between;
       gap: 12px;
       box-shadow: var(--shadow-sm);
+    }
+    .project-review-image {
+      display: block;
+      width: 100%;
+      height: 240px;
+      object-fit: cover;
+      border-radius: 10px;
+      background: var(--cream);
+    }
+    .project-review-placeholder {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      color: var(--muted);
+      font-size: 13px;
+      text-align: center;
+    }
+    .project-photo-carousel { width: 100%; }
+    .project-photo-image {
+      display: block;
+      width: 100%;
+      height: 220px;
+      object-fit: cover;
+      border-radius: 8px;
+      background: var(--cream);
     }
