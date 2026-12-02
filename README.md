@@ -9,7 +9,7 @@ styles are in `public/css/styles.css`. The original `index.html` remains
 unchanged as a reference template.
 
 1. Install dependencies with `npm install`.
-2. Copy `.env.example` to `.env` and add your PostgreSQL connection values.
+2. Create .env and add your PostgreSQL connection values.
 3. Start the server with `npm start`.
 4. Open `http://localhost:3000`.
 
