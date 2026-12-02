@@ -18,3 +18,6 @@ listens on port 3000.
 Public pages have their own routes (for example, `/businesses` and
 `/impact-map`). Admin routes are under `/admin`; visiting one while signed out
 shows the login page.
+
+ERD
+View Database Schema [here](docs/erd.md)
