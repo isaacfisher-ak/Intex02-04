@@ -3,8 +3,17 @@ const session = require('express-session');
 const path = require('path');
 const crypto = require('crypto');
 const {
+  AdminAddUserToGroupCommand,
+  AdminCreateUserCommand,
+  AdminDisableUserCommand,
+  AdminEnableUserCommand,
+  AdminGetUserCommand,
+  AdminListGroupsForUserCommand,
   AdminInitiateAuthCommand,
+  AdminRemoveUserFromGroupCommand,
   AdminRespondToAuthChallengeCommand,
+  AdminUpdateUserAttributesCommand,
+  ListUsersCommand,
   CognitoIdentityProviderClient,
 } = require('@aws-sdk/client-cognito-identity-provider');
 const db = require('./db');
@@ -38,10 +47,43 @@ function cognitoSecretHash(username) {
   return crypto.createHmac('sha256', cognitoClientSecret).update(`${username}${cognitoClientId}`).digest('base64');
 }
 
-function requireStaff(req, res, next) {
-  if (req.session.staff) return next();
-  if (req.path.startsWith('/api/')) return res.status(401).json({ error: 'Please sign in to continue.' });
-  res.redirect(`/login?next=${encodeURIComponent(req.originalUrl)}`);
+async function requireStaff(req, res, next) {
+  if (!req.session.staff) {
+    if (req.path.startsWith('/api/')) return res.status(401).json({ error: 'Please sign in to continue.' });
+    return res.redirect(`/login?next=${encodeURIComponent(req.originalUrl)}`);
+  }
+  const userPoolId = getStaffPoolId(res);
+  if (!userPoolId) return;
+  try {
+    const user = await cognito.send(new AdminGetUserCommand({
+      UserPoolId: userPoolId,
+      Username: req.session.staff.username,
+    }));
+    if (!user.Enabled) {
+      req.session.destroy(() => {});
+      if (req.path.startsWith('/api/')) return res.status(401).json({ error: 'This staff account is disabled.' });
+      return res.redirect('/login');
+    }
+    const groups = await getUserGroups(userPoolId, req.session.staff.username);
+    const role = getRoleFromGroups(groups);
+    req.session.staff.role = role[0].toUpperCase() + role.slice(1);
+    return next();
+  } catch (error) {
+    if (error.name === 'UserNotFoundException') {
+      req.session.destroy(() => {});
+      if (req.path.startsWith('/api/')) return res.status(401).json({ error: 'This staff account no longer exists.' });
+      return res.redirect('/login');
+    }
+    console.error('Cognito staff authorization failed:', error.name);
+    if (req.path.startsWith('/api/')) return res.status(503).json({ error: 'Unable to verify staff access right now.' });
+    return res.status(503).send('Unable to verify staff access right now. Please try again shortly.');
+  }
+}
+
+function requireBoss(req, res, next) {
+  if (String(req.session.staff?.role || '').toLowerCase() === 'boss') return next();
+  if (req.path.startsWith('/api/')) return res.status(403).json({ error: 'Only the boss account can manage staff.' });
+  res.status(403).send('Only the boss account can manage staff.');
 }
 
 // Lightweight in-process guard for the prototype. Use a shared rate limiter
@@ -139,13 +181,16 @@ app.post('/auth/challenge', limitAuthAttempts, async (req, res) => {
 function finishCognitoLogin(req, res, authentication) {
   if (!authentication?.IdToken) return res.status(401).json({ error: 'Cognito did not complete sign-in.' });
   const claims = JSON.parse(Buffer.from(authentication.IdToken.split('.')[1], 'base64url').toString('utf8'));
+  const cognitoGroups = Array.isArray(claims['cognito:groups']) ? claims['cognito:groups'].map((group) => String(group).toLowerCase()) : [];
+  const role = ['boss', 'admin', 'editor', 'viewer'].find((candidate) => cognitoGroups.includes(candidate)) || 'viewer';
   req.session.regenerate((error) => {
     if (error) return res.status(500).json({ error: 'Unable to start a secure session.' });
     req.session.staff = {
       sub: claims.sub,
+      username: claims['cognito:username'] || claims.email || claims.sub,
       email: claims.email || claims['cognito:username'],
       name: claims.name || claims.email || claims['cognito:username'],
-      role: claims['cognito:groups']?.[0] || 'Staff',
+      role: role[0].toUpperCase() + role.slice(1),
     };
     res.json({ staff: req.session.staff });
   });
@@ -157,6 +202,169 @@ app.post('/auth/logout', (req, res) => {
     res.clearCookie('srca.sid', { httpOnly: true, secure: isProduction, sameSite: 'lax' });
     res.status(204).end();
   });
+});
+
+const staffRoles = ['viewer', 'editor', 'admin'];
+const staffRoleGroups = [...staffRoles, 'boss'];
+
+function getRoleFromGroups(groups) {
+  return staffRoleGroups.find((candidate) => groups.includes(candidate)) || 'viewer';
+}
+
+function getStaffPoolId(res) {
+  if (!requireCognito(res)) return null;
+  return process.env.COGNITO_USER_POOL_ID;
+}
+
+async function getUserGroups(userPoolId, username) {
+  const result = await cognito.send(new AdminListGroupsForUserCommand({
+    UserPoolId: userPoolId,
+    Username: username,
+    Limit: 60,
+  }));
+  return (result.Groups || []).map((group) => String(group.GroupName || '').toLowerCase());
+}
+
+app.get('/api/admin/staff', requireStaff, requireBoss, async (req, res) => {
+  const userPoolId = getStaffPoolId(res);
+  if (!userPoolId) return;
+  try {
+    const users = [];
+    let paginationToken;
+    do {
+      const page = await cognito.send(new ListUsersCommand({
+        UserPoolId: userPoolId,
+        Limit: 60,
+        PaginationToken: paginationToken,
+      }));
+      users.push(...(page.Users || []));
+      paginationToken = page.PaginationToken;
+    } while (paginationToken);
+
+    const staff = await Promise.all(users.map(async (user) => {
+      const attributes = Object.fromEntries((user.Attributes || []).map(({ Name, Value }) => [Name, Value]));
+      const groups = await getUserGroups(userPoolId, user.Username);
+      return {
+        username: user.Username,
+        email: attributes.email || user.Username,
+        name: attributes.name || '',
+        enabled: Boolean(user.Enabled),
+        status: user.UserStatus,
+        role: getRoleFromGroups(groups),
+      };
+    }));
+    staff.sort((a, b) => a.email.localeCompare(b.email));
+    res.json({ staff });
+  } catch (error) {
+    console.error('Cognito staff list failed:', error.name);
+    res.status(500).json({ error: 'Unable to load staff from Cognito.' });
+  }
+});
+
+app.post('/api/admin/staff', requireStaff, requireBoss, async (req, res) => {
+  const userPoolId = getStaffPoolId(res);
+  if (!userPoolId) return;
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const name = String(req.body.name || '').trim();
+  const role = String(req.body.role || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    return res.status(400).json({ error: 'Enter a valid staff email address.' });
+  }
+  if (!name || name.length > 100) return res.status(400).json({ error: 'Enter a name up to 100 characters.' });
+  if (!staffRoles.includes(role)) return res.status(400).json({ error: 'Choose viewer, editor, or admin.' });
+  try {
+    const created = await cognito.send(new AdminCreateUserCommand({
+      UserPoolId: userPoolId,
+      Username: email,
+      UserAttributes: [
+        { Name: 'email', Value: email },
+        { Name: 'email_verified', Value: 'true' },
+        { Name: 'name', Value: name },
+      ],
+      DesiredDeliveryMediums: ['EMAIL'],
+    }));
+    await cognito.send(new AdminAddUserToGroupCommand({
+      UserPoolId: userPoolId,
+      Username: created.User.Username,
+      GroupName: role,
+    }));
+    res.status(201).json({ message: 'Staff account created. Cognito will email the invitation.' });
+  } catch (error) {
+    console.error('Cognito staff create failed:', error.name);
+    const status = ['UsernameExistsException', 'AliasExistsException'].includes(error.name) ? 409 : 500;
+    res.status(status).json({ error: status === 409 ? 'A Cognito account already uses that email.' : 'Unable to create the Cognito staff account.' });
+  }
+});
+
+app.post('/api/admin/staff/:username/resend-invitation', requireStaff, requireBoss, async (req, res) => {
+  const userPoolId = getStaffPoolId(res);
+  if (!userPoolId) return;
+  const username = String(req.params.username || '');
+  try {
+    const user = await cognito.send(new AdminGetUserCommand({ UserPoolId: userPoolId, Username: username }));
+    if (user.UserStatus !== 'FORCE_CHANGE_PASSWORD') {
+      return res.status(409).json({ error: 'This account has already completed its first sign-in.' });
+    }
+    const email = user.UserAttributes?.find((attribute) => attribute.Name === 'email')?.Value;
+    if (!email) return res.status(400).json({ error: 'This account has no email address for its invitation.' });
+    await cognito.send(new AdminCreateUserCommand({
+      UserPoolId: userPoolId,
+      Username: email,
+      MessageAction: 'RESEND',
+      DesiredDeliveryMediums: ['EMAIL'],
+    }));
+    res.json({ message: 'A new invitation was sent to the staff email address.' });
+  } catch (error) {
+    console.error('Cognito invitation resend failed:', { name: error.name, message: error.message, reasonCode: error.reasonCode });
+    if (error.name === 'CodeDeliveryFailureException') {
+      return res.status(502).json({ error: 'Cognito could not deliver the invitation. Verify the recipient in SES or enable SES production access.' });
+    }
+    res.status(500).json({ error: 'Unable to resend the Cognito invitation. Check the npm start terminal for Cognito’s error details.' });
+  }
+});
+
+app.patch('/api/admin/staff/:username', requireStaff, requireBoss, async (req, res) => {
+  const userPoolId = getStaffPoolId(res);
+  if (!userPoolId) return;
+  const username = String(req.params.username || '');
+  const name = req.body.name == null ? undefined : String(req.body.name).trim();
+  const role = req.body.role == null ? undefined : String(req.body.role).trim().toLowerCase();
+  const enabled = req.body.enabled;
+  if (!username || username.length > 128) return res.status(400).json({ error: 'Invalid staff account.' });
+  if (name !== undefined && (!name || name.length > 100)) return res.status(400).json({ error: 'Enter a name up to 100 characters.' });
+  if (role !== undefined && !staffRoles.includes(role)) return res.status(400).json({ error: 'Choose viewer, editor, or admin. The boss role is assigned in Cognito.' });
+  if (enabled !== undefined && typeof enabled !== 'boolean') return res.status(400).json({ error: 'Account status must be enabled or disabled.' });
+  const isSelf = username === req.session.staff.username || username === req.session.staff.email || username === req.session.staff.sub;
+  if (isSelf && enabled === false) return res.status(400).json({ error: 'The boss account cannot disable itself.' });
+  try {
+    const currentGroups = await getUserGroups(userPoolId, username);
+    if (role !== undefined && currentGroups.includes('boss')) {
+      return res.status(400).json({ error: 'The boss role is assigned in Cognito and cannot be changed here.' });
+    }
+    if (name !== undefined) {
+      await cognito.send(new AdminUpdateUserAttributesCommand({
+        UserPoolId: userPoolId,
+        Username: username,
+        UserAttributes: [{ Name: 'name', Value: name }],
+      }));
+    }
+    if (role !== undefined) {
+      for (const groupName of staffRoles) {
+        if (currentGroups.includes(groupName) && groupName !== role) {
+          await cognito.send(new AdminRemoveUserFromGroupCommand({ UserPoolId: userPoolId, Username: username, GroupName: groupName }));
+        }
+      }
+      if (!currentGroups.includes(role)) {
+        await cognito.send(new AdminAddUserToGroupCommand({ UserPoolId: userPoolId, Username: username, GroupName: role }));
+      }
+    }
+    if (enabled === true) await cognito.send(new AdminEnableUserCommand({ UserPoolId: userPoolId, Username: username }));
+    if (enabled === false) await cognito.send(new AdminDisableUserCommand({ UserPoolId: userPoolId, Username: username }));
+    res.json({ message: 'Staff account updated.' });
+  } catch (error) {
+    console.error('Cognito staff update failed:', error.name);
+    res.status(500).json({ error: 'Unable to update the Cognito staff account.' });
+  }
 });
 
 const pageRoutes = [
@@ -182,10 +390,11 @@ const pageRoutes = [
   { path: '/admin/site/contact', view: 'admin/site-contact', title: 'Edit Contact', mode: 'admin', page: 'edit-contact' },
   { path: '/admin/field-review', view: 'admin/field-review', title: 'Field Review', mode: 'admin', page: 'field' },
   { path: '/admin/ai-donor-updates', view: 'admin/ai-donor-updates', title: 'AI Donor Updates', mode: 'admin', page: 'ai-updates' },
+  { path: '/admin/staff', view: 'admin/staff', title: 'Staff Accounts', mode: 'admin', page: 'staff', bossOnly: true },
 ];
 
-pageRoutes.forEach(({ path: routePath, view, title, mode, page }) => {
-  app.get(routePath, ...(mode === 'admin' ? [requireStaff] : []), (req, res) => {
+pageRoutes.forEach(({ path: routePath, view, title, mode, page, bossOnly }) => {
+  app.get(routePath, ...(mode === 'admin' ? [requireStaff, ...(bossOnly ? [requireBoss] : [])] : []), (req, res) => {
     res.render(view, {
       title: `${title} | SRCA`,
       initialMode: mode,

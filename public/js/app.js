@@ -189,6 +189,10 @@
       editWorkPillar: 'Education',
       mobileSidebarOpen: false,
       expandedCrmIds: ['INQ-1001'],
+      staffUsers: [],
+      staffLoading: false,
+      staffError: '',
+      staffSubmitting: false,
 
       auth: (() => {
         const user = window.__STAFF_USER__;
@@ -197,7 +201,7 @@
           name: user.name || user.email,
           initials: (user.name || user.email || 'S').split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase(),
           email: user.email,
-          role: user.role || 'Staff',
+          role: user.role || 'Viewer',
         } : { isLoggedIn: false, name: '', initials: '', email: '', role: '' };
       })(),
       staffList: ['Jordan Davis', 'Sarah Jenkins', 'David Kera', 'Unassigned'],
@@ -393,6 +397,7 @@
       'edit-contact': '/admin/site/contact',
       field: '/admin/field-review',
       'ai-updates': '/admin/ai-donor-updates',
+      staff: '/admin/staff',
     };
     const ROUTE_TITLES = {
       home: 'Home',
@@ -417,6 +422,7 @@
       'edit-contact': 'Edit Contact',
       field: 'Field Review',
       'ai-updates': 'AI Donor Updates',
+      staff: 'Staff Accounts',
     };
     const ROUTES_BY_PATH = Object.fromEntries([
       ...Object.entries(PUBLIC_PATHS).map(([page, path]) => [path, { mode: 'public', page }]),
@@ -459,12 +465,17 @@
     }
     function goAdmin(page = 'crm') {
       if (!state.auth.isLoggedIn) { openLogin(); return; }
+      if (page === 'staff' && state.auth.role !== 'Boss') {
+        showToast('Only the boss account can manage staff.', 'error');
+        return;
+      }
       state.mode = 'admin';
       state.adminPage = page;
       updateUrl(ADMIN_PATHS[page] || ADMIN_PATHS.crm);
       updatePageTitle(page);
       state.mobileSidebarOpen = false;
       render();
+      if (page === 'staff') loadStaffUsers();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
     async function signOut() {
@@ -472,6 +483,7 @@
       state.auth.isLoggedIn = false;
       state.auth.email = '';
       state.auth.name = '';
+      state.auth.role = '';
       showToast('Signed out of SRCA Staff Portal.', 'info');
       goPublic('home');
     }
@@ -484,10 +496,19 @@
         updateUrl('/login', true);
         updatePageTitle('login');
       } else {
+        if (route.page === 'staff' && state.auth.role !== 'Boss') {
+          state.mode = 'admin';
+          state.adminPage = 'crm';
+          updateUrl(ADMIN_PATHS.crm, true);
+          updatePageTitle('crm');
+          render();
+          return;
+        }
         state.mode = route.mode;
         if (route.mode === 'public') state.publicPage = route.page;
         if (route.mode === 'admin') state.adminPage = route.page;
         if (route.mode === 'login') state.loginStep = 1;
+        if (route.page === 'staff') loadStaffUsers();
         updatePageTitle(route.page);
       }
       render();
@@ -1139,11 +1160,104 @@
         name: user.name || user.email,
         initials: (user.name || user.email || 'S').split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase(),
         email: user.email,
-        role: user.role || 'Staff',
+        role: (user.role || 'viewer').toLowerCase().replace(/^./, (letter) => letter.toUpperCase()),
       };
       state.loginStep = 1;
       showToast(`Signed in as ${state.auth.name}.`, 'success');
       goAdmin('crm');
+    }
+
+    async function loadStaffUsers() {
+      state.staffLoading = true;
+      state.staffError = '';
+      render();
+      try {
+        const response = await fetch('/api/admin/staff');
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Unable to load staff.');
+        state.staffUsers = result.staff || [];
+      } catch (error) {
+        state.staffError = error.message;
+      } finally {
+        state.staffLoading = false;
+        if (state.mode === 'admin' && state.adminPage === 'staff') render();
+      }
+    }
+
+    async function createStaff() {
+      if (state.staffSubmitting) return;
+      const email = document.getElementById('staff-new-email')?.value || '';
+      const name = document.getElementById('staff-new-name')?.value || '';
+      const role = document.getElementById('staff-new-role')?.value || 'viewer';
+      state.staffSubmitting = true;
+      render();
+      try {
+        const response = await fetch('/api/admin/staff', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, name, role }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Unable to create staff account.');
+        showToast(result.message || 'Staff invitation sent.', 'success');
+        state.staffUsers = [];
+        await loadStaffUsers();
+      } catch (error) {
+        state.staffError = error.message;
+        showToast(error.message, 'error');
+      } finally {
+        state.staffSubmitting = false;
+        if (state.mode === 'admin' && state.adminPage === 'staff') render();
+      }
+    }
+
+    async function updateStaff(encodedUsername, action) {
+      if (state.staffSubmitting) return;
+      const username = decodeURIComponent(encodedUsername);
+      const user = state.staffUsers.find((item) => item.username === username);
+      if (!user) return;
+      const payload = action === 'status'
+        ? { enabled: !user.enabled }
+        : {
+            name: document.getElementById(`staff-name-${encodeURIComponent(username)}`)?.value || user.name,
+            ...(user.role === 'boss' ? {} : { role: document.getElementById(`staff-role-${encodeURIComponent(username)}`)?.value || user.role }),
+          };
+      state.staffSubmitting = true;
+      try {
+        const response = await fetch(`/api/admin/staff/${encodeURIComponent(username)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Unable to update staff account.');
+        showToast(result.message || 'Staff account updated.', 'success');
+        await loadStaffUsers();
+      } catch (error) {
+        state.staffError = error.message;
+        showToast(error.message, 'error');
+      } finally {
+        state.staffSubmitting = false;
+        if (state.mode === 'admin' && state.adminPage === 'staff') render();
+      }
+    }
+
+    async function resendStaffInvite(encodedUsername) {
+      if (state.staffSubmitting) return;
+      const username = decodeURIComponent(encodedUsername);
+      state.staffSubmitting = true;
+      try {
+        const response = await fetch(`/api/admin/staff/${encodeURIComponent(username)}/resend-invitation`, { method: 'POST' });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Unable to resend invitation.');
+        showToast(result.message || 'Invitation resent.', 'success');
+      } catch (error) {
+        state.staffError = error.message;
+        showToast(error.message, 'error');
+      } finally {
+        state.staffSubmitting = false;
+        if (state.mode === 'admin' && state.adminPage === 'staff') render();
+      }
     }
 
     // =========================================================================
@@ -1198,6 +1312,11 @@
           <button onclick="goAdmin('ai-updates')" class="side-btn ${state.adminPage==='ai-updates'?'active':''}">
             <span>&#10024; AI Donor Updates</span>
           </button>
+          ${role === 'Boss' ? `
+            <button onclick="goAdmin('staff')" class="side-btn ${state.adminPage==='staff'?'active':''}">
+              <span>Staff Accounts</span>
+            </button>
+          ` : ''}
         </div>
         <div style="padding:14px;border-top:1px solid rgba(255,255,255,0.12);">
           <button onclick="goPublic('home')" class="side-btn" style="color:#A7F3D0;">&larr; View Public Site</button>
@@ -1209,6 +1328,7 @@
       if (state.adminPage === 'crm') content = renderAdminCRM();
       else if (state.adminPage === 'field') content = renderFieldReview();
       else if (state.adminPage === 'ai-updates') content = renderAiDonorUpdates();
+      else if (state.adminPage === 'staff' && role === 'Boss') content = renderStaffManagement();
       else if (state.adminPage === 'edit-home') content = renderEditHome();
       else if (state.adminPage === 'edit-about') content = renderEditAbout();
       else if (state.adminPage === 'edit-work') content = renderEditWork();
@@ -1686,7 +1806,7 @@
       const activePartners = state.crmRecords.filter((r) => r.status === 'Partner/Donor').length;
       const accPct = ((state.crmAccuracy.correct / state.crmAccuracy.total) * 100).toFixed(1);
       const canEdit = state.auth.role !== 'Viewer';
-      const isAdmin = state.auth.role === 'Admin';
+      const isAdmin = ['Admin', 'Boss'].includes(state.auth.role);
 
       return `
         <div class="flex flex-col gap-5">
@@ -1969,6 +2089,66 @@
       `;
     }
 
+    function renderStaffManagement() {
+      const rows = state.staffUsers.map((user) => {
+        const usernameKey = encodeURIComponent(user.username).replace(/'/g, '%27');
+        const isBoss = user.role === 'boss';
+        return `
+          <tr>
+            <td style="min-width:190px;"><input id="staff-name-${usernameKey}" class="input" value="${esc(user.name)}" maxlength="100" aria-label="Name for ${esc(user.email)}" /></td>
+            <td style="min-width:210px;">${esc(user.email)}</td>
+            <td style="min-width:130px;">
+              <select id="staff-role-${usernameKey}" class="input" ${isBoss ? 'disabled' : ''}>
+                ${['viewer', 'editor', 'admin'].map((role) => `<option value="${role}" ${user.role === role ? 'selected' : ''}>${role[0].toUpperCase() + role.slice(1)}</option>`).join('')}
+                ${isBoss ? '<option value="boss" selected>Boss</option>' : ''}
+              </select>
+            </td>
+            <td><span class="badge ${user.enabled ? 'badge-mint' : 'badge-gold'}">${user.enabled ? 'Enabled' : 'Disabled'}</span></td>
+            <td style="white-space:nowrap;">
+              <button class="btn btn-outline btn-sm" ${state.staffSubmitting ? 'disabled' : ''} onclick="updateStaff('${usernameKey}','save')">Save</button>
+              ${user.enabled && user.status === 'FORCE_CHANGE_PASSWORD' ? `<button class="btn btn-outline btn-sm" ${state.staffSubmitting ? 'disabled' : ''} onclick="resendStaffInvite('${usernameKey}')">Resend Invitation</button>` : ''}
+              ${isBoss ? '' : `<button class="btn btn-outline btn-sm" ${state.staffSubmitting ? 'disabled' : ''} onclick="updateStaff('${usernameKey}','status')">${user.enabled ? 'Disable' : 'Enable'}</button>`}
+            </td>
+          </tr>
+        `;
+      }).join('');
+      return `
+        <div class="flex flex-col gap-5">
+          <div>
+            <h1 class="font-display text-2xl font-bold text-forest">Staff Accounts</h1>
+            <p class="text-xs text-muted">Invite staff, update their names and roles, or disable access. Cognito sends new staff an email invitation.</p>
+          </div>
+          <div class="card flex flex-col gap-4" style="max-width:850px;">
+            <h2 class="font-display text-lg font-bold text-forest">Invite a staff member</h2>
+            <div class="grid grid-3 gap-3">
+              <input id="staff-new-name" class="input" placeholder="Full name" maxlength="100" aria-label="Staff member name" />
+              <input id="staff-new-email" class="input" type="email" placeholder="Email address" maxlength="254" aria-label="Staff member email" />
+              <select id="staff-new-role" class="input" aria-label="Staff role">
+                <option value="viewer">Viewer</option><option value="editor">Editor</option><option value="admin">Admin</option>
+              </select>
+            </div>
+            <div><button class="btn btn-primary btn-sm" ${state.staffSubmitting ? 'disabled' : ''} onclick="createStaff()">Send Invitation</button></div>
+          </div>
+          <div class="card flex flex-col gap-4">
+            <div class="flex items-center justify-between">
+              <h2 class="font-display text-lg font-bold text-forest">Current staff</h2>
+              <button class="btn btn-outline btn-sm" onclick="loadStaffUsers()" ${state.staffLoading ? 'disabled' : ''}>Refresh</button>
+            </div>
+            ${state.staffError ? `<div class="card-gold text-xs" role="alert">${esc(state.staffError)}</div>` : ''}
+            ${state.staffLoading ? '<p class="text-xs text-muted">Loading staff from Cognito…</p>' : state.staffUsers.length ? `
+              <div style="overflow-x:auto;">
+                <table class="table" style="width:100%;border-collapse:collapse;">
+                  <thead><tr><th align="left">Name</th><th align="left">Email</th><th align="left">Role</th><th align="left">Status</th><th align="left">Actions</th></tr></thead>
+                  <tbody>${rows}</tbody>
+                </table>
+              </div>
+            ` : '<p class="text-xs text-muted">No staff accounts found.</p>'}
+            <p class="text-xs text-muted">The Boss role is set in Cognito and cannot be assigned from this screen.</p>
+          </div>
+        </div>
+      `;
+    }
+
     // =========================================================================
     // 11. MAIN RENDER LOOP
     // =========================================================================
@@ -1987,6 +2167,7 @@
       if (state.mode === 'admin') state.adminPage = page || 'crm';
       updatePageTitle(page || 'home');
       render();
+      if (state.mode === 'admin' && state.adminPage === 'staff' && state.auth.role === 'Boss') loadStaffUsers();
     }
     window.addEventListener('popstate', restoreRouteFromUrl);
     document.addEventListener('DOMContentLoaded', initializeApp);
