@@ -951,6 +951,8 @@
 
     function renderPubAbout() {
       const a = state.live.about;
+      const founders = a.board.filter((member) => /founder/i.test(member.role || ''));
+      const otherLeaders = a.board.filter((member) => !/founder/i.test(member.role || ''));
       return `
         ${renderPubBanner('Who We Are', 'About Solomon Rise & Care', 'Founded in 2025, now employing ~115 local staff across the Solomon Islands.')}
         <div class="container flex flex-col gap-6" style="padding-top:36px;">
@@ -964,15 +966,36 @@
           </div>
           <div>
             <h2 class="font-display text-xl font-bold text-forest mb-3">Board &amp; Leadership</h2>
-            <div class="grid grid-4">
-              ${a.board.map((m) => `
-                <div class="card">
-                  <div style="width:40px;height:40px;border-radius:50%;background:var(--mint);color:var(--forest);font-weight:800;display:flex;align-items:center;justify-content:center;margin-bottom:10px;">${esc((m.name || '?')[0])}</div>
-                  <div class="font-display font-bold text-forest">${esc(m.name)}</div>
-                  <div class="text-xs font-semibold text-teal mt-1">${esc(m.role)}</div>
-                  ${m.bio ? renderParagraphs(m.bio, 'text-xs text-muted mt-2') : ''}
+            <div class="flex flex-col gap-4">
+              ${founders.length ? `
+                <section>
+                  <h3 class="font-display font-bold text-forest mb-2">Founders</h3>
+                  <div class="flex flex-col gap-3">
+                    ${founders.map((m) => `
+                      <article class="card grid grid-2" style="align-items:start;">
+                        <div>
+                          <div style="width:40px;height:40px;border-radius:50%;background:var(--mint);color:var(--forest);font-weight:800;display:flex;align-items:center;justify-content:center;margin-bottom:10px;">${esc((m.name || '?')[0])}</div>
+                          <div class="font-display font-bold text-forest">${esc(m.name)}</div>
+                          <div class="text-xs font-semibold text-teal mt-1">${esc(m.role)}</div>
+                        </div>
+                        ${m.bio ? `<div class="card-cream">${renderParagraphs(m.bio, 'text-sm text-muted')}</div>` : ''}
+                      </article>
+                    `).join('')}
+                  </div>
+                </section>
+              ` : ''}
+              ${otherLeaders.length ? `
+                <div class="grid grid-3">
+                  ${otherLeaders.map((m) => `
+                    <article class="card">
+                      <div style="width:40px;height:40px;border-radius:50%;background:var(--mint);color:var(--forest);font-weight:800;display:flex;align-items:center;justify-content:center;margin-bottom:10px;">${esc((m.name || '?')[0])}</div>
+                      <div class="font-display font-bold text-forest">${esc(m.name)}</div>
+                      <div class="text-xs font-semibold text-teal mt-1">${esc(m.role)}</div>
+                      ${m.bio ? renderParagraphs(m.bio, 'text-xs text-muted mt-2') : ''}
+                    </article>
+                  `).join('')}
                 </div>
-              `).join('')}
+              ` : ''}
             </div>
           </div>
           <div class="card">
