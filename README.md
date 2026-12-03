@@ -100,8 +100,10 @@ can select projects in a draft; the published project IDs are stored in
 pages receive only published project summaries; notes, staff IDs, and consent
 records are not sent to the browser. Eligible public photos are referenced
 through validated local URLs. The Businesses page uses Job Creation projects
-because the ERD has no separate business-profile table. Accountability data is
-read from the funding, project-funding, and accountability-document tables.
+because the ERD has no separate business-profile table. Accountability shows
+the total awards from `Funding`, project allocation totals grouped by pillar
+from `Project_Funding`, and public links from `Accountability_Documents`.
+Funding values are displayed as USD.
 
 Project cards sum the non-null people-served, employee, hours, and revenue
 values across all of a project's entries. The latest entry still supplies its

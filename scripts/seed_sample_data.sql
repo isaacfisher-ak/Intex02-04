@@ -67,6 +67,11 @@ INSERT INTO "inquiry_info" (
   (6, 6, '2026-10-26 07:55:00', '/contact', 'Other', 'Honiara', 'Solomon Islands', NULL, 'Please send more information about the association’s current programs.', FALSE, TRUE, 'Closed', 1, 'Sent public program overview.', '2026-10-27 12:15:00', 'Low', 'No', 'Malia Ramo', NULL, NULL)
 ON CONFLICT DO NOTHING;
 
+INSERT INTO "funding" ("funding_id", "inquiry_id", "amount_awarded", "award_date") VALUES
+  (1, 1, 5000.00, '2026-10-10'),
+  (2, 4, 2500.00, '2026-10-20')
+ON CONFLICT DO NOTHING;
+
 INSERT INTO "additional_contacts" ("inquiry_id", "additional_contact_email", "additional_contact_first", "additional_contact_last", "additional_contact_relation") VALUES
   (2, 'talia.student@example.test', 'Talia', 'Rove', 'Student coordinator'),
   (4, 'mike.operations@example.test', 'Mike', 'Sato', 'Operations contact')
@@ -84,6 +89,12 @@ INSERT INTO "projects" ("project_id", "project_name", "pillar_id") VALUES
   (1, 'Community Learning Support', 1),
   (2, 'Community WASH Improvements', 2),
   (3, 'Safe and Resilient Homes', 3)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO "project_funding" ("project_funding_id", "project_id", "funding_id", "amount_allocated", "date") VALUES
+  (1, 1, 1, 3000, '2026-10-11 09:00:00'),
+  (2, 2, 1, 2000, '2026-10-12 09:00:00'),
+  (3, 3, 2, 2500, '2026-10-21 09:00:00')
 ON CONFLICT DO NOTHING;
 
 INSERT INTO "project_entries" ("entry_id", "project_id", "entry_timestamp", "entry_type", "location_gps", "people_served", "employees", "hours", "monthly_revenue", "note", "staff_id") VALUES
@@ -132,7 +143,9 @@ SELECT setval(pg_get_serial_sequence('staff', 'staff_id'), COALESCE(MAX("staff_i
 SELECT setval(pg_get_serial_sequence('support_types', 'support_type_id'), COALESCE(MAX("support_type_id"), 1), COUNT(*) > 0) FROM "support_types";
 SELECT setval(pg_get_serial_sequence('submitters', 'submitter_id'), COALESCE(MAX("submitter_id"), 1), COUNT(*) > 0) FROM "submitters";
 SELECT setval(pg_get_serial_sequence('inquiry_info', 'inquiry_id'), COALESCE(MAX("inquiry_id"), 1), COUNT(*) > 0) FROM "inquiry_info";
+SELECT setval(pg_get_serial_sequence('funding', 'funding_id'), COALESCE(MAX("funding_id"), 1), COUNT(*) > 0) FROM "funding";
 SELECT setval(pg_get_serial_sequence('projects', 'project_id'), COALESCE(MAX("project_id"), 1), COUNT(*) > 0) FROM "projects";
+SELECT setval(pg_get_serial_sequence('project_funding', 'project_funding_id'), COALESCE(MAX("project_funding_id"), 1), COUNT(*) > 0) FROM "project_funding";
 SELECT setval(pg_get_serial_sequence('project_entries', 'entry_id'), COALESCE(MAX("entry_id"), 1), COUNT(*) > 0) FROM "project_entries";
 SELECT setval(pg_get_serial_sequence('project_photos', 'photo_id'), COALESCE(MAX("photo_id"), 1), COUNT(*) > 0) FROM "project_photos";
 SELECT setval(pg_get_serial_sequence('photo_people', 'person_id'), COALESCE(MAX("person_id"), 1), COUNT(*) > 0) FROM "photo_people";
