@@ -13,10 +13,8 @@ BEGIN;
 
 INSERT INTO "pillars" ("pillar_id", "pillar_name") VALUES
   (1, 'Education'),
-  (2, 'Water, Sanitation & Hygiene'),
-  (3, 'Community Development'),
-  (4, 'Basic Human Needs'),
-  (5, 'Job Creation')
+  (2, 'Basic Human Needs'),
+  (3, 'Job Creation')
 ON CONFLICT DO NOTHING;
 
 INSERT INTO "staff" ("staff_id", "staff_email", "staff_first", "staff_last", "staff_password_hash", "staff_role") VALUES
@@ -108,12 +106,12 @@ INSERT INTO "project_entries" ("entry_id", "project_id", "entry_timestamp", "ent
 ON CONFLICT DO NOTHING;
 
 INSERT INTO "project_photos" ("photo_id", "entry_id", "photo_name", "all_consent_recorded") VALUES
-  (1, 1, '/sample-photos/Education - 1.JPG', FALSE),
-  (2, 3, '/sample-photos/WASH Station.JPG', FALSE),
-  (3, 4, '/sample-photos/Water Tank - 1.JPG', FALSE),
-  (4, 5, '/sample-photos/Home Repair - Before.JPG', FALSE),
-  (5, 6, '/sample-photos/Home Repair - After.JPG', FALSE),
-  (6, 7, '/sample-photos/Completed Sink.JPG', FALSE)
+  (1, 1, '/sample-photos/Education - 1.JPG', TRUE),
+  (2, 3, '/sample-photos/WASH Station.JPG', TRUE),
+  (3, 4, '/sample-photos/Water Tank - 1.JPG', TRUE),
+  (4, 5, '/sample-photos/Home Repair - Before.JPG', TRUE),
+  (5, 6, '/sample-photos/Home Repair - After.JPG', TRUE),
+  (6, 7, '/sample-photos/Completed Sink.JPG', TRUE)
 ON CONFLICT DO NOTHING;
 
 INSERT INTO "photo_people" ("person_id", "person_first_name", "person_last_name") VALUES
@@ -130,12 +128,12 @@ INSERT INTO "photo_consent" ("consent_id", "photo_id", "person_id", "consent_giv
 ON CONFLICT DO NOTHING;
 
 INSERT INTO "project_review_status" ("photo_id", "review_status") VALUES
-  (1, 'Pending'),
-  (2, 'Pending'),
-  (3, 'Pending'),
-  (4, 'Pending'),
-  (5, 'Pending'),
-  (6, 'Pending')
+  (1, 'Approved'),
+  (2, 'Approved'),
+  (3, 'Approved'),
+  (4, 'Approved'),
+  (5, 'Approved'),
+  (6, 'Approved')
 ON CONFLICT DO NOTHING;
 
 SELECT setval(pg_get_serial_sequence('pillars', 'pillar_id'), COALESCE(MAX("pillar_id"), 1), COUNT(*) > 0) FROM "pillars";
