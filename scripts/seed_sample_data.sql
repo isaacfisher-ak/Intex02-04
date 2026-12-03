@@ -2,8 +2,9 @@
 -- Run with psql against an empty/test database, for example:
 --   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/create_schema.sql
 --   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/seed_sample_data.sql
--- The SQL stores image paths in project_photos.photo_name. The corresponding
--- files are served from public/sample-photos/ by Express static middleware.
+-- The SQL stores image paths in project_photos.photo_name. Upload the matching
+-- public/sample-photos/ files to the configured S3 bucket with
+-- scripts/migrate_sample_photos_to_s3.js before expecting photo previews.
 -- Consent rows below are fixture data only; they do not assert that consent
 -- for the supplied photographs has been verified.
 -- Sample staff passwords are deliberately unusable; do not use these rows
