@@ -679,8 +679,8 @@
     function goAdmin(page = 'crm') {
       if (!state.auth.isLoggedIn) { openLogin(); return; }
       if (state.adminPage === 'field' && page !== 'field') clearProjectPhotoPreviews();
-      if (page === 'staff' && state.auth.role !== 'Boss') {
-        showToast('Only the boss account can manage staff.', 'error');
+      if (page === 'staff' && !['Admin', 'Boss'].includes(state.auth.role)) {
+        showToast('Staff Accounts are available to Admins and the Boss.', 'error');
         return;
       }
       state.mode = 'admin';
@@ -717,7 +717,7 @@
         updateUrl('/login', true);
         updatePageTitle('login');
       } else {
-        if (route.page === 'staff' && state.auth.role !== 'Boss') {
+        if (route.page === 'staff' && !['Admin', 'Boss'].includes(state.auth.role)) {
           state.mode = 'admin';
           state.adminPage = 'crm';
           updateUrl(ADMIN_PATHS.crm, true);
@@ -1860,7 +1860,7 @@
           <button onclick="goAdmin('ai-updates')" class="side-btn ${state.adminPage==='ai-updates'?'active':''}">
             <span>&#10024; AI Donor Updates</span>
           </button>
-          ${role === 'Boss' ? `
+          ${['Admin', 'Boss'].includes(role) ? `
             <button onclick="goAdmin('staff')" class="side-btn ${state.adminPage==='staff'?'active':''}">
               <span>Staff Accounts</span>
             </button>
@@ -1876,7 +1876,7 @@
       if (state.adminPage === 'crm') content = renderAdminCRM();
       else if (state.adminPage === 'field') content = renderFieldReview();
       else if (state.adminPage === 'ai-updates') content = renderAiDonorUpdates();
-      else if (state.adminPage === 'staff' && role === 'Boss') content = renderStaffManagement();
+      else if (state.adminPage === 'staff' && ['Admin', 'Boss'].includes(role)) content = renderStaffManagement();
       else if (state.adminPage === 'edit-home') content = renderEditHome();
       else if (state.adminPage === 'edit-about') content = renderEditAbout();
       else if (state.adminPage === 'edit-work') content = renderEditWork();
@@ -2803,9 +2803,16 @@
     }
 
     function renderStaffManagement() {
+      const isBossManager = state.auth.role === 'Boss';
       const rows = state.staffUsers.map((user) => {
         const usernameKey = encodeURIComponent(user.username).replace(/'/g, '%27');
         const isBoss = user.role === 'boss';
+        const isAdmin = user.role === 'admin';
+        const lockedForAdmin = !isBossManager && (isAdmin || isBoss);
+        const roleOptions = [
+          ...(isBossManager || isAdmin ? ['admin'] : []),
+          'editor', 'field officer', 'viewer',
+        ];
         const noSiteAccess = user.noSiteAccess;
         const statusLabel = noSiteAccess
           ? 'No site access'
@@ -2821,20 +2828,20 @@
             : 'badge-gold';
         return `
           <tr>
-            <td style="min-width:190px;"><input id="staff-name-${usernameKey}" class="input" value="${esc(user.name)}" maxlength="100" aria-label="Name for ${esc(user.email)}" /></td>
+            <td style="min-width:190px;"><input id="staff-name-${usernameKey}" class="input" value="${esc(user.name)}" maxlength="100" aria-label="Name for ${esc(user.email)}" ${lockedForAdmin ? 'disabled' : ''} /></td>
             <td style="min-width:210px;">${esc(user.email)}</td>
             <td style="min-width:130px;">
-              <select id="staff-role-${usernameKey}" class="input" ${isBoss ? 'disabled' : ''}>
+              <select id="staff-role-${usernameKey}" class="input" ${isBoss || lockedForAdmin ? 'disabled' : ''}>
                 ${!user.role ? '<option value="" selected disabled>Unassigned</option>' : ''}
-                ${['admin', 'editor', 'field officer', 'viewer'].map((role) => `<option value="${role}" ${user.role === role ? 'selected' : ''}>${role.split(' ').map((part) => part[0].toUpperCase() + part.slice(1)).join(' ')}</option>`).join('')}
+                ${roleOptions.map((role) => `<option value="${role}" ${user.role === role ? 'selected' : ''}>${role.split(' ').map((part) => part[0].toUpperCase() + part.slice(1)).join(' ')}</option>`).join('')}
                 ${isBoss ? '<option value="boss" selected>Boss</option>' : ''}
               </select>
             </td>
             <td><span class="badge ${statusClass}">${statusLabel}</span></td>
             <td style="white-space:nowrap;">
-              <button class="btn btn-outline btn-sm" ${state.staffSubmitting || !user.cognitoStatusAvailable ? 'disabled' : ''} onclick="updateStaff('${usernameKey}','save')">Save</button>
-              ${user.cognitoStatusAvailable && user.cognitoLinked && user.enabled && user.status === 'FORCE_CHANGE_PASSWORD' ? `<button class="btn btn-outline btn-sm" ${state.staffSubmitting ? 'disabled' : ''} onclick="resendStaffInvite('${usernameKey}')">Resend Invitation</button>` : ''}
-              ${!user.cognitoStatusAvailable || isBoss || !user.cognitoLinked || (noSiteAccess && !user.enabled) ? '' : `<button class="btn btn-outline btn-sm" ${state.staffSubmitting ? 'disabled' : ''} onclick="updateStaff('${usernameKey}','status')">${user.enabled ? 'Disable' : 'Enable'}</button>`}
+              <button class="btn btn-outline btn-sm" ${state.staffSubmitting || !user.cognitoStatusAvailable || lockedForAdmin ? 'disabled' : ''} onclick="updateStaff('${usernameKey}','save')">Save</button>
+              ${!lockedForAdmin && user.cognitoStatusAvailable && user.cognitoLinked && user.enabled && user.status === 'FORCE_CHANGE_PASSWORD' ? `<button class="btn btn-outline btn-sm" ${state.staffSubmitting ? 'disabled' : ''} onclick="resendStaffInvite('${usernameKey}')">Resend Invitation</button>` : ''}
+              ${!user.cognitoStatusAvailable || isBoss || lockedForAdmin || !user.cognitoLinked || (noSiteAccess && !user.enabled) ? '' : `<button class="btn btn-outline btn-sm" ${state.staffSubmitting ? 'disabled' : ''} onclick="updateStaff('${usernameKey}','status')">${user.enabled ? 'Disable' : 'Enable'}</button>`}
             </td>
           </tr>
         `;
@@ -2843,7 +2850,7 @@
         <div class="flex flex-col gap-5">
           <div>
             <h1 class="font-display text-2xl font-bold text-forest">Staff Accounts</h1>
-            <p class="text-xs text-muted">The staff role controls site access. Cognito handles sign-in and invitations; Field Officers are recorded without a site account.</p>
+            <p class="text-xs text-muted">The staff role controls site access. Cognito handles sign-in and invitations; Field Officers are recorded without a site account. Admins can manage non-admin staff. Only the Boss can assign the Admin role or manage existing Admin and Boss accounts.</p>
           </div>
           <div class="card flex flex-col gap-4" style="max-width:850px;">
             <h2 class="font-display text-lg font-bold text-forest">Add a staff member</h2>
@@ -2851,7 +2858,7 @@
               <input id="staff-new-name" class="input" placeholder="Full name" maxlength="100" aria-label="Staff member name" />
               <input id="staff-new-email" class="input" type="email" placeholder="Email address" maxlength="254" aria-label="Staff member email" />
               <select id="staff-new-role" class="input" aria-label="Staff role">
-                <option value="viewer">Viewer</option><option value="editor">Editor</option><option value="admin">Admin</option><option value="field officer">Field Officer (no site access)</option>
+                <option value="viewer">Viewer</option><option value="editor">Editor</option>${isBossManager ? '<option value="admin">Admin</option>' : ''}<option value="field officer">Field Officer (no site access)</option>
               </select>
             </div>
             <div><button class="btn btn-primary btn-sm" ${state.staffSubmitting ? 'disabled' : ''} onclick="createStaff()">Create Staff Member</button></div>
@@ -2870,7 +2877,7 @@
                 </table>
               </div>
             ` : '<p class="text-xs text-muted">No staff records found.</p>'}
-            <p class="text-xs text-muted">Boss access is reserved for the existing Boss account and cannot be assigned here. Field Officers are tracked in the staff table but cannot sign in to the website.</p>
+            <p class="text-xs text-muted">Boss access is reserved and cannot be assigned here. Only the Boss can assign Admin roles or manage existing Admin and Boss accounts. Field Officers are tracked in the staff table but cannot sign in to the website.</p>
           </div>
         </div>
       `;
@@ -2920,7 +2927,7 @@
         updatePageTitle(page || 'home');
       }
       render();
-      if (state.mode === 'admin' && state.adminPage === 'staff' && state.auth.role === 'Boss') loadStaffUsers();
+      if (state.mode === 'admin' && state.adminPage === 'staff' && ['Admin', 'Boss'].includes(state.auth.role)) loadStaffUsers();
       if (state.mode === 'admin' && state.adminPage === 'crm') loadCrmRecords();
     }
     window.addEventListener('popstate', restoreRouteFromUrl);

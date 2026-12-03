@@ -89,7 +89,9 @@ uses `staff_role` to create the eight-hour application session. The supported
 roles are `Admin`, `Editor`, `Boss`, `Viewer`, and `Field Officer`. New staff
 members with site access are created in both Cognito and the staff table;
 Field Officers are added to the staff table only and cannot sign in to the
-website. Cognito groups are not used to assign access to newly created users.
+website. Admins can manage non-admin staff, but only the Boss can assign the
+Admin role or manage existing Admin and Boss accounts. Cognito groups are not
+used to assign access to newly created users.
 
 Field Officers are tracked for operational purposes, including the home-page
 Field Officer count, but have no website session or admin-page access. On the
@@ -98,8 +100,8 @@ linked using their current Cognito role group. Once a staff-table record exists,
 its `staff_role` is authoritative. Role or account changes take effect after
 the current session ends. Editors can save drafts but cannot publish; Admins
 and Bosses can edit and publish content and manage project records; Viewers are
-read-only. Only users with the Boss role can manage staff accounts. Email, SMS,
-and authenticator-app MFA challenges are supported. The admin CRM loads
+read-only. Admins and the Boss can manage staff accounts within their assigned
+permissions. Email, SMS, and authenticator-app MFA challenges are supported. The admin CRM loads
 inquiries and related submitter, organization, pillar, support, and contact data
 from PostgreSQL. CRM status, owner, notes, additional contacts, and triage
 overrides are saved there as well. The AI reply feature drafts text but does
@@ -156,7 +158,7 @@ available when this setting is first used.
 
 Project and photo-review endpoints require an authenticated Admin or Boss
 session. Staff-management endpoints and the Staff Accounts page require the
-Boss role.
+Admin or Boss role.
 
 ERD
 View Database Schema [here](docs/erd.md)
