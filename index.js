@@ -258,6 +258,14 @@ async function loadSiteProjects() {
   return result.rows.map((row) => {
     const coordinates = parseGpsCoordinates(row.location_gps, row.project_id);
     if (!Array.isArray(row.photos)) throw new Error(`Project ${row.project_id} returned an invalid photo list.`);
+    const publicPhotos = row.photos.flatMap((photo) => {
+      const url = getLocalProjectPhotoUrl(photo.photoName, row.project_id, photo.photoId);
+      if (!url) return [];
+      return [{
+        fileName: path.win32.basename(path.posix.basename(String(photo.photoName || '').trim())),
+        url,
+      }];
+    });
     return {
       projectId: Number(row.project_id),
       projectName: row.project_name,
@@ -273,8 +281,8 @@ async function loadSiteProjects() {
       employees: nullableNumber(row.employees, 'employee count'),
       hours: nullableNumber(row.hours, 'hours value'),
       monthlyRevenue: nullableNumber(row.monthly_revenue, 'monthly revenue'),
-      photos: row.photos.map((photo) => getLocalProjectPhotoUrl(photo.photoName, row.project_id, photo.photoId))
-        .filter((url) => url !== null),
+      photos: publicPhotos.map((photo) => photo.url),
+      photoNames: publicPhotos.map((photo) => photo.fileName),
     };
   });
 }
@@ -473,6 +481,7 @@ async function loadAdminProjectWorkspace() {
     if (!entry) throw new Error(`Project photo ${row.photo_id} references a missing entry.`);
     const photo = {
       photoId: Number(row.photo_id),
+      photoName: String(row.photo_name || ''),
       allConsentRecorded: row.all_consent_recorded === true,
       reviewStatus: typeof row.review_status === 'string' && row.review_status.trim()
         ? row.review_status.trim()

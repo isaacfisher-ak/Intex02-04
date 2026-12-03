@@ -255,6 +255,10 @@
         .filter((value) => value !== null && value !== undefined && value !== '');
       return values.length ? values.reduce((total, value) => total + Number(value), 0) : null;
     }
+    function getPhotoFileName(photoName) {
+      return String(photoName || '').trim().split(/[\\/]/).pop().toLowerCase();
+    }
+
     function syncPublicProjectsFromWorkspace() {
       const publishedIds = new Set((state.live.work.featuredProjectIds || []).map(Number));
       const availableIds = new Set(state.availableProjectIds);
@@ -268,6 +272,8 @@
           const hasCoordinates = coordinates.length === 2 && Number.isFinite(coordinates[0]) &&
             Number.isFinite(coordinates[1]) && coordinates[0] >= -90 && coordinates[0] <= 90 &&
             coordinates[1] >= -180 && coordinates[1] <= 180;
+          const approvedPhotos = project.entries.flatMap((entry) => entry.photos)
+            .filter((photo) => photo.allConsentRecorded && photo.reviewStatus.toLowerCase() === 'approved' && photo.hasLocalImage);
           return {
             projectId: project.projectId,
             projectName: project.projectName,
@@ -285,9 +291,8 @@
             monthlyRevenue: latest.monthlyRevenue == null || latest.monthlyRevenue === ''
               ? null
               : Number(latest.monthlyRevenue),
-            photos: project.entries.flatMap((entry) => entry.photos)
-              .filter((photo) => photo.allConsentRecorded && photo.reviewStatus.toLowerCase() === 'approved' && photo.hasLocalImage)
-              .map((photo) => `/project-photos/${project.projectId}/${photo.photoId}`),
+            photos: approvedPhotos.map((photo) => `/project-photos/${project.projectId}/${photo.photoId}`),
+            photoNames: approvedPhotos.map((photo) => getPhotoFileName(photo.photoName)),
           };
         });
       state.accountabilityData.allocations = state.accountabilityData.allocations.map((allocation) => {
@@ -883,6 +888,26 @@
       const pillarSummaries = h.pillarSummaries && typeof h.pillarSummaries === 'object'
         ? Object.entries(h.pillarSummaries)
         : [];
+      const pillarPhotoNames = {
+        Education: 'education - 1.jpg',
+        'Basic Human Needs': 'wash station.jpg',
+        'Job Creation': 'home repair - after.jpg',
+      };
+      const pillarPhotoAlt = {
+        Education: 'Students learning together in a classroom.',
+        'Basic Human Needs': 'A community wash station beside a water tank.',
+        'Job Creation': 'A completed home repair project.',
+      };
+      const getPillarPhoto = (pillar) => {
+        const fileName = pillarPhotoNames[pillar];
+        if (!fileName) return null;
+        for (const project of projects) {
+          if (project.pillarName !== pillar || !Array.isArray(project.photoNames)) continue;
+          const photoIndex = project.photoNames.findIndex((name) => getPhotoFileName(name) === fileName);
+          if (photoIndex >= 0 && project.photos[photoIndex]) return project.photos[photoIndex];
+        }
+        return null;
+      };
       const featuredPhotos = projects
         .filter((project) => Array.isArray(project.photos) && project.photos.length)
         .slice(0, 3)
@@ -904,7 +929,7 @@
         <section class="hero-band">
           ${waveSVG('position:absolute;right:0;top:10px;width:440px;opacity:0.16;pointer-events:none;')}
           <div class="container" style="position:relative;z-index:2;">
-            <span class="badge" style="background:rgba(255,255,255,0.12);color:#FBBF24;border:1px solid rgba(255,255,255,0.2);margin-bottom:14px;">Solomon Islands &middot; Established 2025</span>
+            <span class="badge" style="background:rgba(255,255,255,0.12);color:#FBBF24;border:1px solid rgba(255,255,255,0.2);margin-bottom:14px;">Solomon Rise &amp; Care &middot; Established 2025</span>
             <h1 class="font-display" style="font-size:clamp(30px,5vw,50px);font-weight:800;line-height:1.1;max-width:780px;">${esc(h.heroTitle)}</h1>
             ${renderParagraphs(h.heroSubtitle, 'mt-4', 'font-size:16px;color:#EBF4F0;max-width:640px;')}
             <div class="flex flex-wrap gap-3 mt-6">
@@ -923,12 +948,18 @@
             <div class="text-xs font-bold uppercase text-teal">What guides our work</div>
             <h2 class="font-display text-2xl font-bold text-forest mb-4">Pillars of Focus</h2>
             <div class="grid grid-3">
-              ${pillarSummaries.length ? pillarSummaries.map(([pillar, summary]) => `
-                <article class="card">
-                  <div class="text-xs font-bold uppercase text-teal">${esc(pillar)}</div>
-                  ${renderParagraphs(summary, 'text-sm text-muted mt-2')}
-                </article>
-              `).join('') : `<div class="card text-sm text-muted">Our focus areas will be shared here soon.</div>`}
+              ${pillarSummaries.length ? pillarSummaries.map(([pillar, summary]) => {
+                const photoUrl = getPillarPhoto(pillar);
+                return `
+                  <article class="card pillar-card">
+                    ${photoUrl ? `<img class="pillar-card-image" src="${esc(photoUrl)}" alt="${esc(pillarPhotoAlt[pillar] || pillar)}">` : ''}
+                    <div class="pillar-card-content">
+                      <div class="text-xs font-bold uppercase text-teal">${esc(pillar)}</div>
+                      ${renderParagraphs(summary, 'text-sm text-muted mt-2')}
+                    </div>
+                  </article>
+                `;
+              }).join('') : `<div class="card text-sm text-muted">Our focus areas will be shared here soon.</div>`}
             </div>
           </div>
           <div class="mb-6">

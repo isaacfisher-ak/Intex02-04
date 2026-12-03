@@ -103,6 +103,10 @@ is reduced to a basename and resolved only within `public/sample-photos`;
 unsupported formats, missing files, and unsafe paths are omitted. The source folder is
 blocked from normal static serving; image requests recheck that the associated
 project remains published and the photo remains approved and consent-cleared.
+Homepage pillar cards select their images from these eligible database photo
+records by `Photo_Name` basename: `Education - 1.JPG`, `WASH Station.JPG`, and
+`Home Repair - After.JPG`. The associated project must also be available and
+published. The images are never served directly from the `sample-photos` folder.
 Project descriptions are maintained on the project record by Admins and shown
 as brief supporting text on public project views. In Admin Portal → Field Review,
 Admins and Bosses can edit project descriptions and entry records,
