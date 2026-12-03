@@ -2,7 +2,6 @@ const express = require('express');
 const { rateLimit } = require('express-rate-limit');
 const session = require('express-session');
 const path = require('path');
-const fs = require('fs');
 const crypto = require('crypto');
 const {
   AdminCreateUserCommand,
@@ -18,6 +17,7 @@ const {
 } = require('@aws-sdk/client-cognito-identity-provider');
 const { CognitoJwtVerifier } = require('aws-jwt-verify');
 const db = require('./db');
+const photoStorage = require('./photo-storage');
 const siteContentStore = require('./site-content-store');
 const bedrockService = require('./bedrock-service');
 const contactEmailService = require('./contact-email-service');
@@ -169,47 +169,30 @@ function parseGpsCoordinates(value, projectId) {
   };
 }
 
-function resolveLocalProjectPhotoPath(photoName, projectId, photoId) {
-  if (typeof photoName !== 'string') return null;
-  const fileName = path.win32.basename(path.posix.basename(photoName.trim()));
-  const allowedExtensions = ['.jpg', '.jpeg', '.png', '.webp', '.avif', '.gif'];
-  if (!fileName || fileName === '.' || fileName === '..' ||
-      !allowedExtensions.includes(path.extname(fileName).toLowerCase())) {
-    console.warn(`Project ${projectId} photo ${photoId} has an invalid local filename; it will be omitted.`);
+function getProjectPhotoUrl(photoName, projectId, photoId) {
+  if (!photoStorage.keyFromDatabaseName(photoName)) {
+    console.warn(`Project ${projectId} photo ${photoId} has an invalid photo_name; it will be omitted.`);
     return null;
   }
-
-  const photoDirectory = path.resolve(__dirname, 'public', 'sample-photos');
-  const photoPath = path.resolve(photoDirectory, fileName);
-  if (!photoPath.toLowerCase().startsWith(`${photoDirectory}${path.sep}`.toLowerCase())) {
-    console.warn(`Project ${projectId} photo ${photoId} resolves outside the photo folder; it will be omitted.`);
-    return null;
-  }
-
-  try {
-    if (!fs.lstatSync(photoPath).isFile()) {
-      console.warn(`Project ${projectId} photo ${photoId} is not a regular file; it will be omitted.`);
-      return null;
-    }
-  } catch (error) {
-    if (error.code === 'ENOENT') {
-      console.warn(`Project ${projectId} photo ${photoId} is missing from public/sample-photos; it will be omitted.`);
-      return null;
-    }
-    throw error;
-  }
-
-  return photoPath;
-}
-
-function getLocalProjectPhotoUrl(photoName, projectId, photoId) {
-  const photoPath = resolveLocalProjectPhotoPath(photoName, projectId, photoId);
-  if (!photoPath) return null;
-
   const numericProjectId = Number(projectId);
   const numericPhotoId = Number(photoId);
   if (!Number.isSafeInteger(numericProjectId) || !Number.isSafeInteger(numericPhotoId)) return null;
   return `/project-photos/${numericProjectId}/${numericPhotoId}`;
+}
+
+function sendStoredPhoto(res, photo, cacheControl) {
+  if (!photo) return res.sendStatus(404);
+  res.set('Content-Type', photo.contentType);
+  res.set('Cache-Control', cacheControl);
+  res.set('X-Content-Type-Options', 'nosniff');
+  if (Number.isFinite(photo.contentLength)) res.set('Content-Length', String(photo.contentLength));
+  photo.body.on('error', (error) => {
+    console.error('Could not stream photo from S3:', error.message);
+    if (!res.headersSent) res.sendStatus(502);
+    else res.destroy(error);
+  });
+  photo.body.pipe(res);
+  return res;
 }
 
 async function loadSiteProjects() {
@@ -277,7 +260,7 @@ async function loadSiteProjects() {
     const coordinates = parseGpsCoordinates(row.location_gps, row.project_id);
     if (!Array.isArray(row.photos)) throw new Error(`Project ${row.project_id} returned an invalid photo list.`);
     const publicPhotos = row.photos.flatMap((photo) => {
-      const url = getLocalProjectPhotoUrl(photo.photoName, row.project_id, photo.photoId);
+      const url = getProjectPhotoUrl(photo.photoName, row.project_id, photo.photoId);
       if (!url) return [];
       return [{
         fileName: path.win32.basename(path.posix.basename(String(photo.photoName || '').trim())),
@@ -510,7 +493,7 @@ async function loadAdminProjectWorkspace() {
       reviewStatus: typeof row.review_status === 'string' && row.review_status.trim()
         ? row.review_status.trim()
         : 'Pending',
-      hasLocalImage: !!resolveLocalProjectPhotoPath(row.photo_name, 'admin review', row.photo_id),
+      hasPhotoObject: !!photoStorage.keyFromDatabaseName(row.photo_name),
       consentRecords: [],
     };
     entry.photos.push(photo);
@@ -562,9 +545,8 @@ app.get('/project-photos/:projectId/:photoId', asyncRoute(async (req, res) => {
     .first('pp.photo_name');
   if (!photo) return res.sendStatus(404);
 
-  const photoPath = resolveLocalProjectPhotoPath(photo.photo_name, projectId, photoId);
-  if (!photoPath) return res.sendStatus(404);
-  res.sendFile(photoPath);
+  const storedPhoto = await photoStorage.getPhoto(photo.photo_name);
+  return sendStoredPhoto(res, storedPhoto, 'public, max-age=60, stale-while-revalidate=120');
 }));
 
 app.use((req, res, next) => {
@@ -1470,11 +1452,8 @@ app.get('/api/admin/photos/:photoId/image', requireStaff, requireProjectAdmin, a
     .first('photo_name');
   if (!photo) return res.sendStatus(404);
 
-  const photoPath = resolveLocalProjectPhotoPath(photo.photo_name, 'admin review', photoId);
-  if (!photoPath) return res.sendStatus(404);
-  res.set('Cache-Control', 'private, no-store');
-  res.set('X-Content-Type-Options', 'nosniff');
-  res.sendFile(photoPath);
+  const storedPhoto = await photoStorage.getPhoto(photo.photo_name);
+  return sendStoredPhoto(res, storedPhoto, 'private, no-store');
 }));
 
 app.post('/api/admin/photos/:photoId/review', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
@@ -2321,8 +2300,10 @@ app.get('/admin/photo-review', (req, res) => res.redirect('/admin/field-review')
 app.use((error, req, res, next) => {
   const statusCode = Number.isInteger(error.statusCode) ? error.statusCode : 500;
   console.error(`Request failed for ${req.method} ${req.path}:`, error.message);
-  if (req.path.startsWith('/api/')) {
-    const failureMessage = req.path.startsWith('/api/admin/')
+  if (req.path.startsWith('/api/') || req.path.startsWith('/field/api/')) {
+    const failureMessage = req.path.startsWith('/field/api/')
+      ? 'Unable to sync or load field app data.'
+      : req.path.startsWith('/api/admin/')
       ? req.path.startsWith('/api/admin/crm')
         ? req.method === 'GET' ? 'Unable to load CRM data.' : 'Unable to update CRM data.'
         : req.method === 'GET' ? 'Unable to load admin project data.' : 'Unable to update admin project data.'

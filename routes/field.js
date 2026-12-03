@@ -1,8 +1,7 @@
 const express = require('express');
-const fs = require('fs');
-const path = require('path');
 const crypto = require('crypto');
 const db = require('../db');
+const photoStorage = require('../photo-storage');
 
 module.exports = () => {
   const router = express.Router();
@@ -13,11 +12,14 @@ module.exports = () => {
 
   router.get('/api/projects', async (req, res, next) => {
     try {
-      const projects = await db('projects as p')
-        .join('pillars as pl', 'pl.pillar_id', 'p.pillar_id')
-        .select('p.project_id as id', 'p.project_name as name', 'pl.pillar_name as pillar')
-        .orderBy('p.project_name');
-      res.set('Cache-Control', 'no-store').json({ projects });
+      const [projects, pillars] = await Promise.all([
+        db('projects as p')
+          .join('pillars as pl', 'pl.pillar_id', 'p.pillar_id')
+          .select('p.project_id as id', 'p.project_name as name', 'pl.pillar_name as pillar')
+          .orderBy('p.project_name'),
+        db('pillars').select('pillar_name as name').orderBy('pillar_name'),
+      ]);
+      res.set('Cache-Control', 'no-store').json({ projects, pillars: pillars.map((pillar) => pillar.name) });
     } catch (error) { next(error); }
   });
 
@@ -46,7 +48,12 @@ module.exports = () => {
           throw Object.assign(new Error('Each photo must be smaller than 2 MB after resizing.'), { statusCode: 400 });
         }
         const extension = match[1] === 'jpeg' ? '.jpg' : `.${match[1]}`;
-        return { fileName: `field-${crypto.randomUUID()}${extension}`, contents };
+        const fileName = `field-${crypto.randomUUID()}${extension}`;
+        return {
+          fileName,
+          contents,
+          databaseName: photoStorage.databaseNameForFileName(fileName),
+        };
       });
       const staff = await db('staff').whereRaw('LOWER(BTRIM(staff_email)) = ?', [email]).first('staff_id', 'staff_role');
       if (!staff || String(staff.staff_role).trim().toLowerCase() !== 'field officer') {
@@ -55,10 +62,13 @@ module.exports = () => {
       const metrics = entry.metrics && typeof entry.metrics === 'object' ? entry.metrics : {};
       const gps = entry.gps && Number.isFinite(Number(entry.gps.latitude)) && Number.isFinite(Number(entry.gps.longitude))
         ? `${Number(entry.gps.latitude)}, ${Number(entry.gps.longitude)}` : null;
-      const photoDirectory = path.resolve(__dirname, '..', 'public', 'sample-photos');
-      const savedPhotoPaths = [];
+      const uploadedPhotoKeys = [];
       let created;
       try {
+        for (const photo of photoFiles) {
+          uploadedPhotoKeys.push(photoStorage.keyForFileName(photo.fileName));
+          await photoStorage.putPhoto(photo.fileName, photo.contents);
+        }
         created = await db.transaction(async (trx) => {
         let project;
         if (entry.createProject === true) {
@@ -83,14 +93,10 @@ module.exports = () => {
           note: typeof entry.note === 'string' ? entry.note.slice(0, 10000) : null,
           staff_id: staff.staff_id,
         }).returning('entry_id');
-        if (photoFiles.length) await fs.promises.mkdir(photoDirectory, { recursive: true });
         for (const photo of photoFiles) {
-          const photoPath = path.join(photoDirectory, photo.fileName);
-          await fs.promises.writeFile(photoPath, photo.contents, { flag: 'wx' });
-          savedPhotoPaths.push(photoPath);
           const [photoRow] = await trx('project_photos').insert({
             entry_id: entryRow.entry_id,
-            photo_name: `/sample-photos/${photo.fileName}`,
+            photo_name: photo.databaseName,
             all_consent_recorded: true,
           }).returning('photo_id');
           await trx('project_review_status').insert({ photo_id: photoRow.photo_id, review_status: 'Pending' });
@@ -98,7 +104,9 @@ module.exports = () => {
         return entryRow;
         });
       } catch (error) {
-        await Promise.all(savedPhotoPaths.map((photoPath) => fs.promises.unlink(photoPath).catch(() => {})));
+        await Promise.all(uploadedPhotoKeys.map((key) => photoStorage.deletePhotoByKey(key).catch((cleanupError) => {
+          console.error(`Could not clean up S3 photo object ${key}:`, cleanupError.message);
+        })));
         throw error;
       }
       res.status(201).json({ ok: true, entryId: Number(created.entry_id), photoCount: photoFiles.length, reviewStatus: 'Pending' });

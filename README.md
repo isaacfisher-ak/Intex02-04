@@ -46,6 +46,24 @@ unchanged as a reference template.
    `AdminDisableUser`, and `AdminEnableUser`.
    The Bedrock API key's IAM principal must be allowed to use the selected
    model and `bedrock:CallWithBearerToken`.
+
+   Field photos are stored in a private Amazon S3 bucket. Set
+   `PHOTO_S3_BUCKET` and `PHOTO_S3_REGION` in local `.env`; the region falls
+   back to `AWS_REGION`, `AWS_DEFAULT_REGION`, or `COGNITO_REGION`. Local
+   development uses the AWS SDK credential chain (the configured `AWS_PROFILE`
+   works with AWS CLI v2 SSO). On Elastic Beanstalk, set the same bucket and
+   region as environment properties and grant the EC2 instance profile
+   `s3:PutObject`, `s3:GetObject`, and `s3:DeleteObject` on that bucket's
+   `sample-photos/*` prefix. Keep the bucket private and leave S3 Block Public
+   Access enabled; photo reads go through the app's project-publication and
+   admin-authenticated routes.
+
+   To copy the existing `public/sample-photos` files to S3, first review the
+   planned keys with `node scripts/migrate_sample_photos_to_s3.js --dry-run`,
+   then upload with `node scripts/migrate_sample_photos_to_s3.js`. The script
+   can be rerun safely; it uploads files using their original basenames and a
+   lowercase extension under `sample-photos/`. The database continues to store
+   the existing `/sample-photos/<filename>` paths in `photo_name`.
 3. Start the server with `npm start`.
 4. Open `http://localhost:3000`.
 
@@ -124,7 +142,7 @@ can select projects in a draft; the published project IDs are stored in
 `data/site-content.json`, so the ERD does not need a publishing column. Public
 pages receive only published project summaries; notes, staff IDs, and consent
 records are not sent to the browser. Eligible public photos are referenced
-through validated local URLs. The Businesses page uses Job Creation projects
+through validated app URLs that stream approved S3 objects. The Businesses page uses Job Creation projects
 because the ERD has no separate business-profile table. Accountability shows
 the total awards from `Funding`, project allocation totals grouped by pillar
 from `Project_Funding`, and public links from `Accountability_Documents`.
@@ -136,11 +154,12 @@ date, type, and map location. Approved project photos are joined through
 entries and displayed one at a time with previous/next controls; a visitor can
 browse all eligible photos for a project. Photos are shown only when
 `All_Consent_Recorded` is true and `Project_Review_Status.Review_Status` is
-`Approved`. `Photo_Name`
-is reduced to a basename and resolved only within `public/sample-photos`;
-unsupported formats, missing files, and unsafe paths are omitted. The source folder is
-blocked from normal static serving; image requests recheck that the associated
-project remains published and the photo remains approved and consent-cleared.
+`Approved`. `Photo_Name` is validated as `/sample-photos/<filename>` and mapped
+to the private S3 key `sample-photos/<filename>` with the extension normalized
+to lowercase; unsafe paths and unsupported formats are omitted. The local source folder is blocked from normal static
+serving; public image requests recheck that the associated project remains
+published and the photo remains approved and consent-cleared. Admin previews
+use a separate staff-authenticated route.
 Homepage pillar cards select their images from these eligible database photo
 records by `Photo_Name` basename: `Education - 1.JPG`, `WASH Station.JPG`, and
 `Home Repair - After.JPG`. The associated project must also be available and

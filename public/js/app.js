@@ -219,7 +219,7 @@
             Number.isFinite(coordinates[1]) && coordinates[0] >= -90 && coordinates[0] <= 90 &&
             coordinates[1] >= -180 && coordinates[1] <= 180;
           const approvedPhotos = project.entries.flatMap((entry) => entry.photos)
-            .filter((photo) => photo.allConsentRecorded && photo.reviewStatus.toLowerCase() === 'approved' && photo.hasLocalImage);
+            .filter((photo) => photo.allConsentRecorded && photo.reviewStatus.toLowerCase() === 'approved' && photo.hasPhotoObject);
           return {
             projectId: project.projectId,
             projectName: project.projectName,
@@ -272,13 +272,13 @@
         state.availableProjectIds = result.availableProjectIds;
         const photos = result.projects.flatMap((project) =>
           project.entries.flatMap((entry) => entry.photos));
-        const previewEntries = await Promise.all(photos.filter((photo) => photo.hasLocalImage).map(async (photo) => {
+        const previewEntries = await Promise.all(photos.filter((photo) => photo.hasPhotoObject).map(async (photo) => {
           try {
             const imageResponse = await fetch(`/api/admin/photos/${Number(photo.photoId)}/image`);
-            if (!imageResponse.ok) return [photo.photoId, { error: 'No local image preview is available.' }];
+            if (!imageResponse.ok) return [photo.photoId, { error: 'No image preview is available.' }];
             return [photo.photoId, { url: URL.createObjectURL(await imageResponse.blob()), error: '' }];
           } catch (error) {
-            return [photo.photoId, { error: 'Could not load the local image preview.' }];
+            return [photo.photoId, { error: 'Could not load the image preview.' }];
           }
         }));
         Object.values(state.projectPhotoPreviews).forEach((preview) => {
@@ -889,11 +889,18 @@
         'Basic Human Needs': 'A community wash station beside a water tank.',
         'Job Creation': 'A completed home repair project.',
       };
+      const pillarDataNames = {
+        Education: ['education'],
+        'Basic Human Needs': ['basic human needs', 'basic needs', 'water, sanitation & hygiene'],
+        'Job Creation': ['job creation', 'jobs'],
+      };
       const getPillarPhoto = (pillar) => {
         const fileName = pillarPhotoNames[pillar];
         if (!fileName) return null;
+        const matchingPillarNames = pillarDataNames[pillar] || [pillar.toLowerCase()];
         for (const project of projects) {
-          if (project.pillarName !== pillar || !Array.isArray(project.photoNames)) continue;
+          if (!matchingPillarNames.includes(String(project.pillarName || '').trim().toLowerCase()) ||
+              !Array.isArray(project.photoNames)) continue;
           const photoIndex = project.photoNames.findIndex((name) => getPhotoFileName(name) === fileName);
           if (photoIndex >= 0 && project.photos[photoIndex]) return project.photos[photoIndex];
         }
@@ -2708,7 +2715,7 @@
         <article class="card-cream flex flex-col gap-3">
           ${preview.url
             ? `<img class="project-review-image" src="${esc(preview.url)}" alt="Review preview for ${esc(project.projectName)}" loading="lazy" decoding="async" />`
-            : `<div class="project-review-image project-review-placeholder">${esc(preview.error || (photo.hasLocalImage ? 'Loading photo preview…' : 'No valid local image is available.'))}</div>`}
+            : `<div class="project-review-image project-review-placeholder">${esc(preview.error || (photo.hasPhotoObject ? 'Loading photo preview…' : 'No valid photo path is available.'))}</div>`}
           <div class="flex flex-wrap items-center justify-between gap-2">
             <strong class="font-display text-forest">Photo #${photo.photoId}</strong>
             <span class="badge ${status === 'approved' ? 'badge-mint' : status === 'rejected' ? 'badge-coral' : 'badge-gold'}">${esc(photo.reviewStatus)}</span>
