@@ -1541,11 +1541,7 @@ function requireStaff(req, res, next) {
   next();
 }
 
-function requireBoss(req, res, next) {
-  if (String(req.session.staff?.role || '').toLowerCase() === 'boss') return next();
-  if (req.path.startsWith('/api/')) return res.status(403).json({ error: 'Only the boss account can manage staff.' });
-  res.status(403).send('Only the boss account can manage staff.');
-}
+const requireStaffManager = requireStaffRole(['Admin', 'Boss']);
 
 // Lightweight in-process guard for the prototype. Use a shared rate limiter
 // when deploying multiple app instances.
@@ -1829,6 +1825,10 @@ function normalizeStaffRole(role) {
     : null;
 }
 
+function adminCanManageStaffRole(targetRole) {
+  return !['Admin', 'Boss'].includes(normalizeStaffRole(targetRole));
+}
+
 function splitStaffName(name) {
   const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
   return { first: parts.shift() || '', last: parts.join(' ') };
@@ -1839,7 +1839,7 @@ function getStaffPoolId(res) {
   return process.env.COGNITO_USER_POOL_ID;
 }
 
-app.get('/api/admin/staff', requireStaff, requireBoss, async (req, res) => {
+app.get('/api/admin/staff', requireStaff, requireStaffManager, async (req, res) => {
   const userPoolId = getStaffPoolId(res);
   if (!userPoolId) return;
   let staffRecords;
@@ -1911,7 +1911,7 @@ app.get('/api/admin/staff', requireStaff, requireBoss, async (req, res) => {
   res.json({ staff, cognitoStatusAvailable, warning });
 });
 
-app.post('/api/admin/staff', requireStaff, requireBoss, async (req, res) => {
+app.post('/api/admin/staff', requireStaff, requireStaffManager, async (req, res) => {
   const userPoolId = getStaffPoolId(res);
   if (!userPoolId) return;
   const email = String(req.body.email || '').trim().toLowerCase();
@@ -1922,6 +1922,9 @@ app.post('/api/admin/staff', requireStaff, requireBoss, async (req, res) => {
   }
   if (!name || name.length > 100) return res.status(400).json({ error: 'Enter a name up to 100 characters.' });
   if (!assignableStaffRoles.includes(role)) return res.status(400).json({ error: 'Choose Admin, Editor, Field Officer, or Viewer.' });
+  if (req.session.staff.role === 'Admin' && role === 'Admin') {
+    return res.status(403).json({ error: 'Only the Boss can assign the Admin role.' });
+  }
   const { first, last } = splitStaffName(name);
   let existingRecord;
   try {
@@ -2002,17 +2005,22 @@ app.post('/api/admin/staff', requireStaff, requireBoss, async (req, res) => {
   res.status(201).json({ message: 'Staff record created and Cognito invitation sent.' });
 });
 
-app.post('/api/admin/staff/:username/resend-invitation', requireStaff, requireBoss, async (req, res) => {
+app.post('/api/admin/staff/:username/resend-invitation', requireStaff, requireStaffManager, async (req, res) => {
   const userPoolId = getStaffPoolId(res);
   if (!userPoolId) return;
   const username = String(req.params.username || '');
   try {
     const user = await cognito.send(new AdminGetUserCommand({ UserPoolId: userPoolId, Username: username }));
+    const email = user.UserAttributes?.find((attribute) => attribute.Name === 'email')?.Value;
+    if (!email) return res.status(400).json({ error: 'This account has no email address for its invitation.' });
+    const staffRecord = await db('staff').whereRaw('LOWER(staff_email) = ?', [email.trim().toLowerCase()]).first('staff_role');
+    if (!staffRecord) return res.status(404).json({ error: 'No staff-table record is linked to this Cognito account.' });
+    if (req.session.staff.role === 'Admin' && !adminCanManageStaffRole(staffRecord.staff_role)) {
+      return res.status(403).json({ error: 'Admins cannot manage existing Admin or Boss accounts.' });
+    }
     if (user.UserStatus !== 'FORCE_CHANGE_PASSWORD') {
       return res.status(409).json({ error: 'This account has already completed its first sign-in.' });
     }
-    const email = user.UserAttributes?.find((attribute) => attribute.Name === 'email')?.Value;
-    if (!email) return res.status(400).json({ error: 'This account has no email address for its invitation.' });
     await cognito.send(new AdminCreateUserCommand({
       UserPoolId: userPoolId,
       Username: email,
@@ -2029,16 +2037,20 @@ app.post('/api/admin/staff/:username/resend-invitation', requireStaff, requireBo
   }
 });
 
-app.patch('/api/admin/staff/:username', requireStaff, requireBoss, async (req, res) => {
+app.patch('/api/admin/staff/:username', requireStaff, requireStaffManager, async (req, res) => {
   const userPoolId = getStaffPoolId(res);
   if (!userPoolId) return;
   const username = String(req.params.username || '');
   const name = req.body.name == null ? undefined : String(req.body.name).trim();
   const role = req.body.role == null ? undefined : normalizeStaffRole(req.body.role);
   const enabled = req.body.enabled;
+  const actorRole = normalizeStaffRole(req.session.staff.role);
   if (!username || username.length > 128) return res.status(400).json({ error: 'Invalid staff account.' });
   if (name !== undefined && (!name || name.length > 100)) return res.status(400).json({ error: 'Enter a name up to 100 characters.' });
   if (role !== undefined && (!role || !assignableStaffRoles.includes(role))) return res.status(400).json({ error: 'Choose Admin, Editor, Field Officer, or Viewer. The Boss role cannot be changed here.' });
+  if (actorRole === 'Admin' && role === 'Admin') {
+    return res.status(403).json({ error: 'Only the Boss can assign the Admin role.' });
+  }
   if (enabled !== undefined && typeof enabled !== 'boolean') return res.status(400).json({ error: 'Account status must be enabled or disabled.' });
   const isSelf = username === req.session.staff.username || username === req.session.staff.email || username === req.session.staff.sub;
   if (isSelf && enabled === false) return res.status(400).json({ error: 'The boss account cannot disable itself.' });
@@ -2055,6 +2067,9 @@ app.patch('/api/admin/staff/:username', requireStaff, requireBoss, async (req, r
     if (!email) return res.status(404).json({ error: 'This account has no matching staff email.' });
     const staffRecord = await db('staff').whereRaw('LOWER(staff_email) = ?', [email]).first();
     if (!staffRecord) return res.status(404).json({ error: 'No staff-table record is linked to this Cognito account.' });
+    if (actorRole === 'Admin' && !adminCanManageStaffRole(staffRecord.staff_role)) {
+      return res.status(403).json({ error: 'Admins cannot edit or disable existing Admin or Boss accounts.' });
+    }
     const updatedRole = role === undefined ? normalizeStaffRole(staffRecord.staff_role) : role;
     if (normalizeStaffRole(staffRecord.staff_role) === 'Boss' && role !== undefined) {
       return res.status(400).json({ error: 'The Boss role cannot be changed here.' });
@@ -2134,11 +2149,11 @@ const pageRoutes = [
   { path: '/admin/site/contact', view: 'admin/site-contact', title: 'Edit Contact', mode: 'admin', page: 'edit-contact' },
   { path: '/admin/field-review', view: 'admin/field-review', title: 'Field Review', mode: 'admin', page: 'field' },
   { path: '/admin/ai-donor-updates', view: 'admin/ai-donor-updates', title: 'AI Donor Updates', mode: 'admin', page: 'ai-updates' },
-  { path: '/admin/staff', view: 'admin/staff', title: 'Staff Accounts', mode: 'admin', page: 'staff', bossOnly: true },
+  { path: '/admin/staff', view: 'admin/staff', title: 'Staff Accounts', mode: 'admin', page: 'staff', staffManagerOnly: true },
 ];
 
-pageRoutes.forEach(({ path: routePath, view, title, mode, page, bossOnly }) => {
-  app.get(routePath, ...(mode === 'admin' ? [requireStaff, ...(bossOnly ? [requireBoss] : [])] : []), (req, res) => {
+pageRoutes.forEach(({ path: routePath, view, title, mode, page, staffManagerOnly }) => {
+  app.get(routePath, ...(mode === 'admin' ? [requireStaff, ...(staffManagerOnly ? [requireStaffManager] : [])] : []), (req, res) => {
     const featuredProjectIds = res.locals.siteContent.live.work.featuredProjectIds;
     const availableProjectIds = new Set(getAvailableProjectIds(res.locals.siteContent));
     const publishedProjectIds = new Set(
