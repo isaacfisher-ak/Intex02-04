@@ -1479,14 +1479,11 @@ app.post('/api/admin/photos/:photoId/review', requireStaff, requireProjectAdmin,
 
   const photo = await db('project_photos')
     .where('photo_id', photoId)
-    .first('all_consent_recorded', 'photo_name');
+    .first('all_consent_recorded');
   if (!photo) return res.status(404).json({ error: 'Project photo not found.' });
   if (status === 'Approved') {
     if (photo.all_consent_recorded !== true) {
       return res.status(409).json({ error: 'Consent must be recorded before approving this photo.' });
-    }
-    if (!resolveLocalProjectPhotoPath(photo.photo_name, 'admin review', photoId)) {
-      return res.status(409).json({ error: 'The local image must be available before approving this photo.' });
     }
   }
 
