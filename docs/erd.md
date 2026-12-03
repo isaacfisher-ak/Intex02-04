@@ -37,7 +37,7 @@ erDiagram
         text Staff_Email UK
         text Staff_First
         text Staff_Last
-        text Staff_Password
+        text Staff_Password_Hash
         text Staff_Role
     }
 

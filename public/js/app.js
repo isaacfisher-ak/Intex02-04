@@ -7,7 +7,9 @@
         .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
     function renderParagraphs(value, className = '', style = '') {
-      const paragraphs = String(value == null ? '' : value)
+      const liveCopy = String(value == null ? '' : value)
+        .replace(/~?\b[\d,]+(?:\+)?(?=\s+(?:local\s+)?(?:staff|workers|employees)\b)/gi, String(state.fieldOfficerCount));
+      const paragraphs = liveCopy
         .split(/\r?\n\s*\r?\n/)
         .filter((paragraph) => paragraph.trim())
         .map((paragraph) => `<p class="rendered-paragraph">${paragraph.split(/\r?\n/).map(esc).join('<br>')}</p>`)
@@ -280,7 +282,9 @@
             peopleServed: sumProjectEntryMetric(project.entries, 'peopleServed'),
             employees: sumProjectEntryMetric(project.entries, 'employees'),
             hours: sumProjectEntryMetric(project.entries, 'hours'),
-            monthlyRevenue: sumProjectEntryMetric(project.entries, 'monthlyRevenue'),
+            monthlyRevenue: latest.monthlyRevenue == null || latest.monthlyRevenue === ''
+              ? null
+              : Number(latest.monthlyRevenue),
             photos: project.entries.flatMap((entry) => entry.photos)
               .filter((photo) => photo.allConsentRecorded && photo.reviewStatus.toLowerCase() === 'approved' && photo.hasLocalImage)
               .map((photo) => `/project-photos/${project.projectId}/${photo.photoId}`),
@@ -876,12 +880,31 @@
     function renderPubHome() {
       const h = state.live.home;
       const projects = getPublishedProjects();
-      const pillars = [...new Set(projects.map((project) => project.pillarName))];
+      const pillarSummaries = h.pillarSummaries && typeof h.pillarSummaries === 'object'
+        ? Object.entries(h.pillarSummaries)
+        : [];
+      const featuredPhotos = projects
+        .filter((project) => Array.isArray(project.photos) && project.photos.length)
+        .slice(0, 3)
+        .map((project) => ({ projectName: project.projectName, url: project.photos[0] }));
+      const sumProjectMetric = (field) => {
+        const values = projects
+          .map((project) => project[field])
+          .filter((value) => value !== null && value !== undefined && Number.isFinite(Number(value)))
+          .map(Number);
+        return values.length ? values.reduce((total, value) => total + value, 0) : null;
+      };
+      const headlineResults = [
+        { label: 'People served', value: sumProjectMetric('peopleServed') },
+        { label: 'Local Field Officers', value: state.fieldOfficerCount },
+        { label: 'Employees', value: sumProjectMetric('employees') },
+        { label: 'Hours', value: sumProjectMetric('hours') },
+      ].filter((metric) => metric.value !== null && metric.value !== undefined);
       return `
         <section class="hero-band">
           ${waveSVG('position:absolute;right:0;top:10px;width:440px;opacity:0.16;pointer-events:none;')}
           <div class="container" style="position:relative;z-index:2;">
-            <span class="badge" style="background:rgba(255,255,255,0.12);color:#FBBF24;border:1px solid rgba(255,255,255,0.2);margin-bottom:14px;">Solomon Islands &middot; Established 2025 &middot; ${state.fieldOfficerCount} Local Staff</span>
+            <span class="badge" style="background:rgba(255,255,255,0.12);color:#FBBF24;border:1px solid rgba(255,255,255,0.2);margin-bottom:14px;">Solomon Islands &middot; Established 2025</span>
             <h1 class="font-display" style="font-size:clamp(30px,5vw,50px);font-weight:800;line-height:1.1;max-width:780px;">${esc(h.heroTitle)}</h1>
             ${renderParagraphs(h.heroSubtitle, 'mt-4', 'font-size:16px;color:#EBF4F0;max-width:640px;')}
             <div class="flex flex-wrap gap-3 mt-6">
@@ -896,29 +919,51 @@
             <div class="text-xs font-bold uppercase text-teal">Our Mission</div>
             ${renderParagraphs(h.missionStatement, 'font-display font-bold text-forest text-base mt-1')}
           </div>
-          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <div><div class="text-xs font-bold uppercase text-teal">Current database records</div><h2 class="font-display text-2xl font-bold text-forest">Published Projects</h2></div>
-            <span class="badge badge-mint">${projects.length} published ${projects.length === 1 ? 'project' : 'projects'}</span>
-          </div>
-          <div class="grid grid-3">
-            ${pillars.length ? pillars.map((pillar) => {
-              const pillarProjects = projects.filter((project) => project.pillarName === pillar);
-              return `
-              <div class="card flex flex-col" style="padding:0;overflow:hidden;">
-                <div style="padding:20px;display:flex;flex-direction:column;flex:1;">
+          <div class="mb-6">
+            <div class="text-xs font-bold uppercase text-teal">What guides our work</div>
+            <h2 class="font-display text-2xl font-bold text-forest mb-4">Pillars of Focus</h2>
+            <div class="grid grid-3">
+              ${pillarSummaries.length ? pillarSummaries.map(([pillar, summary]) => `
+                <article class="card">
                   <div class="text-xs font-bold uppercase text-teal">${esc(pillar)}</div>
-                  <div class="font-display font-bold text-forest mt-2">${pillarProjects.length} ${pillarProjects.length === 1 ? 'project' : 'projects'}</div>
-                  <ul class="text-sm text-muted mt-3" style="padding-left:18px;">${pillarProjects.slice(0, 3).map((project) => `
-                    <li class="mb-2">
-                      <div>${esc(project.projectName)}</div>
-                      ${renderProjectDescription(project.projectDescription, 'text-xs text-muted')}
-                    </li>
-                  `).join('')}</ul>
-                  <button onclick="goPublic('work')" class="btn btn-mint btn-sm mt-4">Explore &rarr;</button>
-                </div>
+                  ${renderParagraphs(summary, 'text-sm text-muted mt-2')}
+                </article>
+              `).join('') : `<div class="card text-sm text-muted">Our focus areas will be shared here soon.</div>`}
+            </div>
+          </div>
+          <div class="mb-6">
+            <div class="text-xs font-bold uppercase text-teal">Results from published project records</div>
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <h2 class="font-display text-2xl font-bold text-forest">Impact at a Glance</h2>
+            </div>
+            ${headlineResults.length ? `
+              <div class="grid grid-4">
+                ${headlineResults.map((metric) => `
+                  <article class="card text-center">
+                    <div class="font-display font-bold text-forest" style="font-size:clamp(26px,4vw,36px);line-height:1.15;">${Number(metric.value).toLocaleString()}</div>
+                    <div class="text-xs font-semibold text-muted mt-2">${esc(metric.label)}</div>
+                  </article>
+                `).join('')}
               </div>
-            `;
-            }).join('') : `<div class="card text-center text-muted" style="grid-column:1/-1;">No projects have been published yet.</div>`}
+            ` : `<div class="card text-center text-muted">Impact results will appear as published project data is recorded.</div>`}
+            <p class="text-xs text-muted mt-2">Totals aggregate reports from published projects; people served, employee, and hours figures may include repeat reports.</p>
+          </div>
+          <div>
+            <div class="text-xs font-bold uppercase text-teal">From the field</div>
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <h2 class="font-display text-2xl font-bold text-forest">Leading Photos</h2>
+              <button onclick="goPublic('work')" class="btn btn-outline btn-sm">Explore Our Work &rarr;</button>
+            </div>
+            ${featuredPhotos.length ? `
+              <div class="grid grid-3">
+                ${featuredPhotos.map((photo) => `
+                  <figure class="card" style="padding:12px;">
+                    <img class="project-photo-image" src="${esc(photo.url)}" alt="Approved field photo from ${esc(photo.projectName)}" loading="lazy" decoding="async" />
+                    <figcaption class="text-xs font-semibold text-forest mt-2">${esc(photo.projectName)}</figcaption>
+                  </figure>
+                `).join('')}
+              </div>
+            ` : `<div class="card text-center text-muted">Approved field photos will appear here as they become available.</div>`}
           </div>
         </section>
 
@@ -994,10 +1039,10 @@
 
     function renderProjectMetrics(project) {
       const metrics = [
-        ['People served (total)', project.peopleServed],
-        ['Employees reported (total across entries)', project.employees],
-        ['Hours reported (total)', project.hours],
-        ['Monthly revenue (sum of entries)', project.monthlyRevenue],
+        ['People served', project.peopleServed],
+        ['Employees', project.employees],
+        ['Hours', project.hours],
+        ['Monthly revenue', project.monthlyRevenue],
       ].filter(([, value]) => value !== null && value !== undefined);
       if (!metrics.length) return `<p class="text-xs text-muted mt-3">No metrics recorded across project entries.</p>`;
       return `<div class="flex flex-wrap gap-2 mt-3">${metrics.map(([label, value]) => `<span class="badge badge-gray">${esc(label)}: ${Number(value).toLocaleString()}</span>`).join('')}</div>`;
@@ -1093,13 +1138,12 @@
     function renderPubMap() {
       const projects = getPublishedProjects();
       const sel = projects.find((project) => Number(project.projectId) === Number(state.activeMapPinId)) || projects[0] || null;
-      const locatedProjects = projects.filter((project) => project.latitude !== null && project.longitude !== null);
       return `
         ${renderPubBanner('Where We Work', state.live.map.headline, state.live.map.intro)}
         <div class="container grid grid-map" style="padding-top:32px;align-items:start;">
           <div class="card" style="padding:16px;">
             <div id="impact-map" class="impact-map" aria-label="Map of published SRCA projects in the Solomon Islands"></div>
-            <div class="text-xs text-muted mt-3">${locatedProjects.length} of ${projects.length} published ${projects.length === 1 ? 'project has' : 'projects have'} valid GPS coordinates.</div>
+            <div class="text-xs text-muted mt-3">Projects with valid GPS coordinates are shown on the map.</div>
           </div>
           ${sel ? `
             <div class="card">
@@ -1543,6 +1587,7 @@
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || 'Unable to load staff.');
         state.staffUsers = result.staff || [];
+        state.staffError = result.warning || '';
       } catch (error) {
         state.staffError = error.message;
       } finally {
@@ -2533,7 +2578,7 @@
       const approved = state.fieldEntries.filter((f) => f.status === 'Approved');
       const m = getLiveMetrics();
       if (!state.aiDonorDraft) {
-        state.aiDonorDraft = `Dear SRCA Supporters,\n\nThanks to your generosity, our 115 local staff reached ${m.childrenEducated.toLocaleString()} children with education [Source: FE-101], verified ${m.waterStations} clean water stations [Source: FE-102, FE-103], and sustained ${m.smallStartups} community-run startups [Source: FE-104].\n\nEvery figure links directly to verified field data approved by our team.\n\nWith gratitude,\nSolomon Rise & Care Association`;
+        state.aiDonorDraft = `Dear SRCA Supporters,\n\nThanks to your generosity, our ${state.fieldOfficerCount} local staff reached ${m.childrenEducated.toLocaleString()} children with education [Source: FE-101], verified ${m.waterStations} clean water stations [Source: FE-102, FE-103], and sustained ${m.smallStartups} community-run startups [Source: FE-104].\n\nEvery figure links directly to verified field data approved by our team.\n\nWith gratitude,\nSolomon Rise & Care Association`;
       }
       return `
         <div class="flex flex-col gap-5" style="max-width:780px;">
@@ -2552,21 +2597,35 @@
       const rows = state.staffUsers.map((user) => {
         const usernameKey = encodeURIComponent(user.username).replace(/'/g, '%27');
         const isBoss = user.role === 'boss';
+        const noSiteAccess = user.noSiteAccess;
+        const statusLabel = noSiteAccess
+          ? 'No site access'
+          : !user.cognitoStatusAvailable
+            ? 'Unavailable'
+            : !user.cognitoLinked
+              ? 'Not linked in Cognito'
+              : user.enabled ? 'Enabled' : 'Disabled';
+        const statusClass = noSiteAccess
+          ? 'badge-gray'
+          : user.cognitoStatusAvailable && user.cognitoLinked && user.enabled
+            ? 'badge-mint'
+            : 'badge-gold';
         return `
           <tr>
             <td style="min-width:190px;"><input id="staff-name-${usernameKey}" class="input" value="${esc(user.name)}" maxlength="100" aria-label="Name for ${esc(user.email)}" /></td>
             <td style="min-width:210px;">${esc(user.email)}</td>
             <td style="min-width:130px;">
               <select id="staff-role-${usernameKey}" class="input" ${isBoss ? 'disabled' : ''}>
-                ${['viewer', 'editor', 'admin'].map((role) => `<option value="${role}" ${user.role === role ? 'selected' : ''}>${role[0].toUpperCase() + role.slice(1)}</option>`).join('')}
+                ${!user.role ? '<option value="" selected disabled>Unassigned</option>' : ''}
+                ${['admin', 'editor', 'field officer', 'viewer'].map((role) => `<option value="${role}" ${user.role === role ? 'selected' : ''}>${role.split(' ').map((part) => part[0].toUpperCase() + part.slice(1)).join(' ')}</option>`).join('')}
                 ${isBoss ? '<option value="boss" selected>Boss</option>' : ''}
               </select>
             </td>
-            <td><span class="badge ${user.enabled ? 'badge-mint' : 'badge-gold'}">${user.enabled ? 'Enabled' : 'Disabled'}</span></td>
+            <td><span class="badge ${statusClass}">${statusLabel}</span></td>
             <td style="white-space:nowrap;">
-              <button class="btn btn-outline btn-sm" ${state.staffSubmitting ? 'disabled' : ''} onclick="updateStaff('${usernameKey}','save')">Save</button>
-              ${user.enabled && user.status === 'FORCE_CHANGE_PASSWORD' ? `<button class="btn btn-outline btn-sm" ${state.staffSubmitting ? 'disabled' : ''} onclick="resendStaffInvite('${usernameKey}')">Resend Invitation</button>` : ''}
-              ${isBoss ? '' : `<button class="btn btn-outline btn-sm" ${state.staffSubmitting ? 'disabled' : ''} onclick="updateStaff('${usernameKey}','status')">${user.enabled ? 'Disable' : 'Enable'}</button>`}
+              <button class="btn btn-outline btn-sm" ${state.staffSubmitting || !user.cognitoStatusAvailable ? 'disabled' : ''} onclick="updateStaff('${usernameKey}','save')">Save</button>
+              ${user.cognitoStatusAvailable && user.cognitoLinked && user.enabled && user.status === 'FORCE_CHANGE_PASSWORD' ? `<button class="btn btn-outline btn-sm" ${state.staffSubmitting ? 'disabled' : ''} onclick="resendStaffInvite('${usernameKey}')">Resend Invitation</button>` : ''}
+              ${!user.cognitoStatusAvailable || isBoss || !user.cognitoLinked || (noSiteAccess && !user.enabled) ? '' : `<button class="btn btn-outline btn-sm" ${state.staffSubmitting ? 'disabled' : ''} onclick="updateStaff('${usernameKey}','status')">${user.enabled ? 'Disable' : 'Enable'}</button>`}
             </td>
           </tr>
         `;
@@ -2575,18 +2634,18 @@
         <div class="flex flex-col gap-5">
           <div>
             <h1 class="font-display text-2xl font-bold text-forest">Staff Accounts</h1>
-            <p class="text-xs text-muted">Invite staff, update their names and roles, or disable access. Cognito sends new staff an email invitation.</p>
+            <p class="text-xs text-muted">The staff role controls site access. Cognito handles sign-in and invitations; Field Officers are recorded without a site account.</p>
           </div>
           <div class="card flex flex-col gap-4" style="max-width:850px;">
-            <h2 class="font-display text-lg font-bold text-forest">Invite a staff member</h2>
-            <div class="grid grid-3 gap-3">
+            <h2 class="font-display text-lg font-bold text-forest">Add a staff member</h2>
+            <div class="grid grid-2 gap-3">
               <input id="staff-new-name" class="input" placeholder="Full name" maxlength="100" aria-label="Staff member name" />
               <input id="staff-new-email" class="input" type="email" placeholder="Email address" maxlength="254" aria-label="Staff member email" />
               <select id="staff-new-role" class="input" aria-label="Staff role">
-                <option value="viewer">Viewer</option><option value="editor">Editor</option><option value="admin">Admin</option>
+                <option value="viewer">Viewer</option><option value="editor">Editor</option><option value="admin">Admin</option><option value="field officer">Field Officer (no site access)</option>
               </select>
             </div>
-            <div><button class="btn btn-primary btn-sm" ${state.staffSubmitting ? 'disabled' : ''} onclick="createStaff()">Send Invitation</button></div>
+            <div><button class="btn btn-primary btn-sm" ${state.staffSubmitting ? 'disabled' : ''} onclick="createStaff()">Create Staff Member</button></div>
           </div>
           <div class="card flex flex-col gap-4">
             <div class="flex items-center justify-between">
@@ -2594,15 +2653,15 @@
               <button class="btn btn-outline btn-sm" onclick="loadStaffUsers()" ${state.staffLoading ? 'disabled' : ''}>Refresh</button>
             </div>
             ${state.staffError ? `<div class="card-gold text-xs" role="alert">${esc(state.staffError)}</div>` : ''}
-            ${state.staffLoading ? '<p class="text-xs text-muted">Loading staff from Cognito…</p>' : state.staffUsers.length ? `
+            ${state.staffLoading ? '<p class="text-xs text-muted">Loading staff records and Cognito status…</p>' : state.staffUsers.length ? `
               <div style="overflow-x:auto;">
                 <table class="table" style="width:100%;border-collapse:collapse;">
-                  <thead><tr><th align="left">Name</th><th align="left">Email</th><th align="left">Role</th><th align="left">Status</th><th align="left">Actions</th></tr></thead>
+                  <thead><tr><th align="left">Name</th><th align="left">Email</th><th align="left">Staff role</th><th align="left">Cognito status</th><th align="left">Actions</th></tr></thead>
                   <tbody>${rows}</tbody>
                 </table>
               </div>
-            ` : '<p class="text-xs text-muted">No staff accounts found.</p>'}
-            <p class="text-xs text-muted">The Boss role is set in Cognito and cannot be assigned from this screen.</p>
+            ` : '<p class="text-xs text-muted">No staff records found.</p>'}
+            <p class="text-xs text-muted">Boss access is reserved for the existing Boss account and cannot be assigned here. Field Officers are tracked in the staff table but cannot sign in to the website.</p>
           </div>
         </div>
       `;

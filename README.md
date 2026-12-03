@@ -29,8 +29,7 @@ unchanged as a reference template.
    software properties. If the Boss staff-management features are needed,
    attach an IAM role as the environment's **EC2 instance profile** (not just
    its EB service role). That role needs `ListUsers`, `AdminGetUser`,
-   `AdminListGroupsForUser`, `AdminCreateUser`, `AdminAddUserToGroup`,
-   `AdminRemoveUserFromGroup`, `AdminUpdateUserAttributes`,
+   `AdminCreateUser`, `AdminDeleteUser`, `AdminUpdateUserAttributes`,
    `AdminDisableUser`, and `AdminEnableUser`.
 3. Start the server with `npm start`.
 4. Open `http://localhost:3000`.
@@ -60,17 +59,24 @@ persisted content when rendering the app shell. The server needs write access
 to this file, and the hosting environment must preserve it across restarts.
 This file-based store is intended for a single-server prototype.
 
-Staff sign in through Cognito with the configured MFA challenge. The server
-verifies Cognito's ID-token signature and claims before creating an eight-hour
-session; Cognito groups named `viewer`, `editor`, `admin`, and `boss` determine
-the session role. Role or account changes take effect after the current session
-ends. Editors can save drafts but cannot publish; Admins and Bosses can edit
-and publish content and manage project records; Viewers are read-only. Only
-Bosses can manage staff accounts, and the Boss group must be assigned in
-Cognito. Cognito—not the PostgreSQL `staff` table—is the login directory, so a
-Cognito user does not need a matching `staff` row; they do need one of the
-listed Cognito role groups. Email, SMS, and authenticator-app MFA challenges
-are supported. Other demo data, such as CRM changes, is not persisted.
+Staff passwords and MFA are authenticated by Cognito. After verifying Cognito's
+ID token, the app looks up the matching email in PostgreSQL's `staff` table and
+uses `staff_role` to create the eight-hour application session. The supported
+roles are `Admin`, `Editor`, `Boss`, `Viewer`, and `Field Officer`. New staff
+members with site access are created in both Cognito and the staff table;
+Field Officers are added to the staff table only and cannot sign in to the
+website. Cognito groups are not used to assign access to newly created users.
+
+Field Officers are tracked for operational purposes, including the home-page
+Field Officer count, but have no website session or admin-page access. On the
+first successful sign-in, existing Cognito accounts without a staff record are
+linked using their current Cognito role group. Once a staff-table record exists,
+its `staff_role` is authoritative. Role or account changes take effect after
+the current session ends. Editors can save drafts but cannot publish; Admins
+and Bosses can edit and publish content and manage project records; Viewers are
+read-only. Only users with the Boss role can manage staff accounts. Email, SMS,
+and authenticator-app MFA challenges are supported. Other demo data, such as
+CRM changes, is not persisted.
 
 Projects on the public Home, Our Work, Impact Map, and Businesses pages come
 from `Projects`, `Pillars`, and the latest `Project_Entries` row. The Businesses
