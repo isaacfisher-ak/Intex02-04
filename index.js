@@ -559,6 +559,17 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.static(path.join(__dirname, 'public')));
+app.get('/health', (req, res) => res.status(200).json({ status: 'ok' }));
+app.get('/health/db', async (req, res) => {
+  if (!db) return res.status(503).json({ status: 'not_configured' });
+  try {
+    await db.raw('select 1');
+    return res.status(200).json({ status: 'ok' });
+  } catch (error) {
+    console.error('Database connectivity check failed:', error.code || error.name);
+    return res.status(503).json({ status: 'unavailable' });
+  }
+});
 
 async function loadAccountabilityData() {
   const funding = await db('funding').count({ fundingCount: 'funding_id' }).first();
