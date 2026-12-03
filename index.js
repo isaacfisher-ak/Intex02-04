@@ -1607,6 +1607,34 @@ const cognito = cognitoRegion ? new CognitoIdentityProviderClient({ region: cogn
 let cognitoJwtVerifier;
 const cognitoChallenges = ['EMAIL_OTP', 'EMAIL_MFA', 'SMS_MFA', 'SOFTWARE_TOKEN_MFA', 'NEW_PASSWORD_REQUIRED'];
 const cognitoMfaChallenges = ['EMAIL_OTP', 'EMAIL_MFA', 'SMS_MFA', 'SOFTWARE_TOKEN_MFA'];
+// Mirror the current Cognito user-pool password policy; keep the login checklist in app.js aligned.
+const staffPasswordPolicy = {
+  minimumLength: 8,
+  maximumLength: 256,
+  requireUppercase: true,
+  requireLowercase: true,
+  requireNumbers: true,
+  requireSymbols: true,
+};
+const cognitoSpecialPasswordCharacters = new Set([
+  '^', '$', '*', '.', '[', ']', '{', '}', '(', ')', '?', '"', '!', '@', '#', '%', '&', '/', '\\',
+  ',', '>', '<', "'", ':', ';', '|', '_', '~', '`', '=', '+', '-',
+]);
+
+function getStaffPasswordRequirementErrors(password) {
+  const characters = Array.from(password);
+  const errors = [];
+  if (characters.length < staffPasswordPolicy.minimumLength) errors.push('at least 8 characters');
+  if (characters.length > staffPasswordPolicy.maximumLength) errors.push('no more than 256 characters');
+  if (staffPasswordPolicy.requireUppercase && !/[A-Z]/.test(password)) errors.push('an uppercase letter');
+  if (staffPasswordPolicy.requireLowercase && !/[a-z]/.test(password)) errors.push('a lowercase letter');
+  if (staffPasswordPolicy.requireNumbers && !/[0-9]/.test(password)) errors.push('a number');
+  if (staffPasswordPolicy.requireSymbols && !characters.some((character, index) => (
+    cognitoSpecialPasswordCharacters.has(character) ||
+    (character === ' ' && index > 0 && index < characters.length - 1)
+  ))) errors.push('a special character');
+  return errors;
+}
 
 function getCognitoJwtVerifier() {
   const userPoolId = process.env.COGNITO_USER_POOL_ID;
@@ -1737,8 +1765,13 @@ app.post('/auth/challenge', limitAuthAttempts, async (req, res) => {
   if (cognitoMfaChallenges.includes(pending.name) && !/^\d{6}$/.test(code)) {
     return res.status(400).json({ error: 'Enter the six-digit code from your MFA method.' });
   }
-  if (pending.name === 'NEW_PASSWORD_REQUIRED' && (newPassword.length < 8 || newPassword.length > 1024)) {
-    return res.status(400).json({ error: 'Choose a password with at least 8 characters.' });
+  if (pending.name === 'NEW_PASSWORD_REQUIRED') {
+    const requirementErrors = getStaffPasswordRequirementErrors(newPassword);
+    if (requirementErrors.length) {
+      return res.status(400).json({
+        error: `Your password must have at least 8 characters, include an uppercase letter, a lowercase letter, a number, and a special character, and be no longer than 256 characters. Missing: ${requirementErrors.join(', ')}.`,
+      });
+    }
   }
   try {
     const challengeResponses = { USERNAME: pending.username };
