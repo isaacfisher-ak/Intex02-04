@@ -1,4 +1,4 @@
-// =========================================================================
+﻿// =========================================================================
     // 1. UTILITIES & INLINE SVG BRAND ASSETS (ZERO EXTERNAL JS)
     // =========================================================================
     function esc(v) {
@@ -2576,9 +2576,7 @@
     function renderProjectPhoto(project, photo, canEdit) {
       const preview = state.projectPhotoPreviews[photo.photoId] || {};
       const status = photo.reviewStatus.toLowerCase();
-      const canApprove = photo.allConsentRecorded && photo.hasLocalImage && !!preview.url;
-      const existingPersonIds = new Set(photo.consentRecords.map((record) => record.personId));
-      const availablePeople = state.projectPeople.filter((person) => !existingPersonIds.has(person.personId));
+      const canApprove = photo.allConsentRecorded;
       return `
         <article class="card-cream flex flex-col gap-3">
           ${preview.url
@@ -2588,91 +2586,30 @@
             <strong class="font-display text-forest">Photo #${photo.photoId}</strong>
             <span class="badge ${status === 'approved' ? 'badge-mint' : status === 'rejected' ? 'badge-coral' : 'badge-gold'}">${esc(photo.reviewStatus)}</span>
           </div>
-          <div class="flex flex-wrap gap-3 items-center">
-            <label class="flex items-center gap-2 text-xs font-bold text-forest">
-              <input type="checkbox" ${photo.allConsentRecorded ? 'checked' : ''} ${canEdit ? '' : 'disabled'}
-                onchange="setPhotoConsentSummary(${photo.photoId}, this.checked)" />
-              All participant consent has been verified
-            </label>
-            <span class="text-xs text-muted">${photo.consentRecords.length} individual consent record${photo.consentRecords.length === 1 ? '' : 's'}</span>
-          </div>
+          <label class="flex items-center gap-2 text-xs font-bold text-forest">
+            <input type="checkbox" ${photo.allConsentRecorded ? 'checked' : ''} ${canEdit ? '' : 'disabled'}
+              onchange="setPhotoConsentSummary(${photo.photoId}, this.checked)" />
+            Everyone pictured has consented
+          </label>
           ${!photo.allConsentRecorded
-            ? `<p class="text-xs" style="color:#92400E;">Public use and approval remain blocked until an Admin verifies consent for everyone pictured.</p>`
+            ? `<p class="text-xs" style="color:#92400E;">Record that everyone pictured has consented before approval.</p>`
             : !preview.url
-              ? `<p class="text-xs" style="color:#92400E;">Approval is blocked because a valid local image preview is unavailable.</p>`
+              ? `<p class="text-xs text-muted">The preview is unavailable. Approval can still proceed; the image must be present on the public server to display on the site.</p>`
               : ''}
           <div class="flex flex-wrap gap-2">
             ${status !== 'approved' ? `<button onclick="reviewProjectPhoto(${photo.photoId}, 'Approved')" class="btn btn-primary btn-sm" ${canEdit && canApprove ? '' : 'disabled'}>Approve photo</button>` : ''}
             ${status !== 'rejected' ? `<button onclick="reviewProjectPhoto(${photo.photoId}, 'Rejected')" class="btn btn-danger btn-sm" ${canEdit ? '' : 'disabled'}>Reject</button>` : ''}
             ${status !== 'pending' ? `<button onclick="reviewProjectPhoto(${photo.photoId}, 'Pending')" class="btn btn-outline btn-sm" ${canEdit ? '' : 'disabled'}>Mark pending</button>` : ''}
           </div>
-
-          <div class="border-top" style="border-top:1px solid var(--sage);padding-top:12px;">
-            <h4 class="text-xs font-bold uppercase text-forest mb-2">Individual consent records</h4>
-            ${photo.consentRecords.length ? photo.consentRecords.map((record) => `
-              <div class="card flex flex-col gap-2 mb-2" style="padding:12px;">
-                <strong class="text-xs text-forest">${esc(record.personName || `Person ${record.personId}`)} · Consent #${record.consentId}</strong>
-                <div class="grid grid-3">
-                  <div>
-                    <label class="field-label" for="consent-giver-${record.consentId}">Consent given by</label>
-                    <input id="consent-giver-${record.consentId}" class="input" value="${esc(getProjectFormValue(`consent-giver-${record.consentId}`, record.consentGivenBy))}" ${canEdit ? '' : 'disabled'}
-                      oninput="setProjectFormValue('consent-giver-${record.consentId}', this.value)" />
-                  </div>
-                  <div>
-                    <label class="field-label" for="consent-date-${record.consentId}">Consent date</label>
-                    <input id="consent-date-${record.consentId}" type="date" class="input" value="${esc(getProjectFormValue(`consent-date-${record.consentId}`, record.consentDate))}" ${canEdit ? '' : 'disabled'}
-                      oninput="setProjectFormValue('consent-date-${record.consentId}', this.value)" />
-                  </div>
-                  <div>
-                    <label class="field-label" for="consent-guardian-${record.consentId}">Guardian name (if applicable)</label>
-                    <input id="consent-guardian-${record.consentId}" class="input" value="${esc(getProjectFormValue(`consent-guardian-${record.consentId}`, record.guardianName))}" ${canEdit ? '' : 'disabled'}
-                      oninput="setProjectFormValue('consent-guardian-${record.consentId}', this.value)" />
-                  </div>
-                </div>
-                ${canEdit ? `<div class="flex gap-2"><button onclick="savePhotoConsent(${photo.photoId}, ${record.consentId})" class="btn btn-primary btn-sm">Save consent record</button><button onclick="deletePhotoConsent(${photo.photoId}, ${record.consentId})" class="btn btn-danger btn-sm">Delete record</button></div>` : ''}
-              </div>
-            `).join('') : `<p class="text-xs text-muted mb-2">No individual consent records are linked to this photo.</p>`}
-            ${canEdit ? availablePeople.length ? `
-              <form class="card flex flex-col gap-2 mt-3" style="padding:12px;" onsubmit="addPhotoConsent(event, ${photo.photoId})">
-                <strong class="text-xs text-forest">Add a consent record for an existing person</strong>
-                <select id="consent-person-${photo.photoId}" class="select" required
-                  onchange="setProjectFormValue('consent-person-${photo.photoId}', this.value)">
-                  <option value="">Select person</option>
-                  ${availablePeople.map((person) => `<option value="${person.personId}" ${String(getProjectFormValue(`consent-person-${photo.photoId}`, '')) === String(person.personId) ? 'selected' : ''}>${esc(person.personName)} (ID ${person.personId})</option>`).join('')}
-                </select>
-                <div class="grid grid-3">
-                  <div>
-                    <label class="field-label" for="consent-giver-${photo.photoId}">Consent given by</label>
-                    <input id="consent-giver-${photo.photoId}" class="input" required value="${esc(getProjectFormValue(`consent-giver-${photo.photoId}`, ''))}"
-                      oninput="setProjectFormValue('consent-giver-${photo.photoId}', this.value)" />
-                  </div>
-                  <div>
-                    <label class="field-label" for="consent-date-${photo.photoId}">Consent date</label>
-                    <input id="consent-date-${photo.photoId}" type="date" class="input" required value="${esc(getProjectFormValue(`consent-date-${photo.photoId}`, ''))}"
-                      oninput="setProjectFormValue('consent-date-${photo.photoId}', this.value)" />
-                  </div>
-                  <div>
-                    <label class="field-label" for="consent-guardian-${photo.photoId}">Guardian name (if applicable)</label>
-                    <input id="consent-guardian-${photo.photoId}" class="input" value="${esc(getProjectFormValue(`consent-guardian-${photo.photoId}`, ''))}"
-                      oninput="setProjectFormValue('consent-guardian-${photo.photoId}', this.value)" />
-                  </div>
-                </div>
-                <button type="submit" class="btn btn-mint btn-sm" style="align-self:flex-start;">Add consent record</button>
-              </form>
-            ` : `<p class="text-xs text-muted mt-2">No other existing people are available to add to this photo.</p>` : ''}
-          </div>
         </article>
       `;
     }
-
     function renderProjectEntry(project, entry, index, canEdit) {
       const entryId = entry.entryId;
       return `
-        <article class="card-cream flex flex-col gap-3">
-          <div class="flex flex-wrap justify-between items-center gap-2">
-            <h3 class="font-display font-bold text-forest">Entry #${entryId}${index === 0 ? ' · Latest' : ''}</h3>
-            <span class="text-xs text-muted">${esc(formatProjectDate(entry.entryTimestamp))}</span>
-          </div>
+        <details class="entry-accordion">
+          <summary><strong>Entry #${entryId}${index === 0 ? ' · Latest' : ''}</strong><span>${esc(formatProjectDate(entry.entryTimestamp))}</span><span>${entry.photos.length} photo${entry.photos.length === 1 ? '' : 's'}</span></summary>
+          <article class="card-cream flex flex-col gap-3">
           <div class="grid grid-3">
             <div>
               <label class="field-label" for="entry-timestamp-${entryId}">Entry date &amp; time</label>
@@ -2722,7 +2659,8 @@
               ? `<div class="grid grid-2">${entry.photos.map((photo) => renderProjectPhoto(project, photo, canEdit)).join('')}</div>`
               : `<p class="text-xs text-muted">No photos are attached to this entry.</p>`}
           </div>
-        </article>
+          </article>
+        </details>
       `;
     }
 
@@ -2753,10 +2691,15 @@
             <button onclick="loadProjectWorkspace(true)" class="btn btn-outline btn-sm">Refresh records</button>
           </div>
           <div class="card-mint text-xs text-forest">
-            Photo previews and individual consent records are available to authenticated Admins. Changing individual consent resets the all-consent confirmation and returns any approved photo to Pending.
+            Photos can be approved when the submitted consent confirmation is checked and the image is available.
           </div>
           ${state.projectWorkspace.length
             ? state.projectWorkspace.map((project) => `
+              <details class="project-accordion">
+                <summary>
+                  <span><strong>${esc(project.projectName)}</strong><small>${esc(project.pillarName)} · ${project.entries.length} entries</small></span>
+                  <span class="badge ${project.availableForPublish ? 'badge-mint' : 'badge-gray'}">${project.availableForPublish ? 'Available to publish' : 'Not available to publish'}</span>
+                </summary>
               <section class="card flex flex-col gap-4">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -2801,6 +2744,7 @@
                     : `<p class="text-sm text-muted">No entries are recorded for this project.</p>`}
                 </div>
               </section>
+              </details>
             `).join('')
             : `<div class="card text-center text-muted">No database projects are available.</div>`}
         </div>
@@ -2957,3 +2901,4 @@
     }
     window.addEventListener('popstate', restoreRouteFromUrl);
     document.addEventListener('DOMContentLoaded', initializeApp);
+

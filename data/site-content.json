@@ -62,7 +62,8 @@
       "featuredProjectIds": [
         1,
         2,
-        3
+        3,
+        4
       ]
     },
     "map": {
@@ -292,6 +293,18 @@
     ],
     "work": [
       {
+        "ts": "Dec 3, 2026 12:27 PM",
+        "by": "Isaac Fisher",
+        "note": "Published update to work",
+        "data": {
+          "featuredProjectIds": [
+            1,
+            2,
+            3
+          ]
+        }
+      },
+      {
         "ts": "Dec 2, 2026 2:56 PM",
         "by": "Jordan Davis",
         "note": "Published update to work",
@@ -389,5 +402,11 @@
         }
       }
     ]
-  }
+  },
+  "availableProjectIds": [
+    1,
+    2,
+    3,
+    4
+  ]
 }
