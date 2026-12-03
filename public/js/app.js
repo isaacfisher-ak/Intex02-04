@@ -1157,24 +1157,62 @@
 
     function renderPubAccountability() {
       const data = state.accountabilityData;
+      const formatUsd = (value) => new Intl.NumberFormat('en-US', {
+        style: 'currency',
+        currency: 'USD',
+      }).format(Number(value));
+      const allocationsByPillar = new Map();
+      data.allocations.forEach((allocation) => {
+        const pillarName = allocation.pillarName || 'Other';
+        if (!allocationsByPillar.has(pillarName)) allocationsByPillar.set(pillarName, []);
+        allocationsByPillar.get(pillarName).push(allocation);
+      });
+      const allocationGroups = [...allocationsByPillar.entries()].map(([pillarName, allocations]) => ({
+        pillarName,
+        allocations,
+        total: allocations.reduce((sum, allocation) => sum + Number(allocation.amountAllocated), 0),
+      }));
+      const largestProjectAllocation = Math.max(
+        0,
+        ...data.allocations.map((allocation) => Number(allocation.amountAllocated))
+      );
       return `
         ${renderPubBanner('Transparency', 'Accountability & Governance', 'This page displays funding, project-allocation, and document records currently available in the connected database.')}
         <div class="container flex flex-col gap-6" style="padding-top:32px;max-width:920px;">
-          <div class="card">
-            <h2 class="font-display text-xl font-bold text-forest">Funding records</h2>
-            <p class="text-sm text-muted mt-2">${data.fundingCount ? `${data.fundingCount} funding ${data.fundingCount === 1 ? 'record is' : 'records are'} available.` : 'No funding records are available.'}</p>
+          <div class="card text-center">
+            <div class="text-xs font-bold uppercase text-teal">Funding awards</div>
+            <div class="font-display font-bold text-forest mt-2" style="font-size:clamp(30px,5vw,44px);line-height:1.15;">${formatUsd(data.totalAwarded)}</div>
+            <div class="text-xs font-semibold text-muted mt-2">Total funding awarded · ${Number(data.fundingCount).toLocaleString()} records</div>
           </div>
-          <div class="card">
-            <h2 class="font-display text-xl font-bold text-forest mb-3">Project funding allocations</h2>
-            ${data.allocations.length ? `<div class="flex flex-col gap-2">${data.allocations.map((allocation) => `
-              <div class="flex justify-between gap-3 text-sm">
-                <div class="flex-1 text-forest">
-                  <div>${esc(allocation.projectName)}</div>
-                  ${renderProjectDescription(allocation.projectDescription, 'text-xs text-muted mt-1')}
+          <div>
+            <div class="text-xs font-bold uppercase text-teal">Where funding goes</div>
+            <h2 class="font-display text-2xl font-bold text-forest mb-4">Project allocations by pillar</h2>
+            ${allocationGroups.length ? `<div class="grid grid-2">${allocationGroups.map((group) => `
+              <section class="card">
+                <div class="flex justify-between items-center gap-3 mb-4">
+                  <h3 class="font-display font-bold text-forest">${esc(group.pillarName)}</h3>
+                  <span class="text-sm font-bold text-teal">${formatUsd(group.total)}</span>
                 </div>
-                <span class="text-muted">${allocation.amountAllocated === null ? 'Amount not recorded' : `${Number(allocation.amountAllocated).toLocaleString()} (currency not specified)`}</span>
-              </div>
-            `).join('')}</div>` : `<p class="text-sm text-muted">No project funding allocations are available.</p>`}
+                <div class="flex flex-col gap-4">
+                  ${group.allocations.map((allocation) => {
+                    const amount = Number(allocation.amountAllocated);
+                    const percent = largestProjectAllocation > 0 ? (amount / largestProjectAllocation) * 100 : 0;
+                    return `
+                      <div>
+                        <div class="flex justify-between items-center gap-3 text-sm mb-2">
+                          <span class="font-semibold text-forest">${esc(allocation.projectName)}</span>
+                          <span class="text-muted shrink-0">${formatUsd(amount)}</span>
+                        </div>
+                        <div class="funding-bar-track" aria-hidden="true">
+                          <div class="funding-bar-fill" style="width:${percent}%;"></div>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </section>
+            `).join('')}</div>` : `<div class="card text-center text-muted">No project funding allocations are available.</div>`}
+            <p class="text-xs text-muted mt-2">Bar lengths compare each project with the largest allocation shown.</p>
           </div>
           <div>
             <h2 class="font-display text-xl font-bold text-forest mb-3">Published accountability documents</h2>

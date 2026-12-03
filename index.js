@@ -997,28 +997,41 @@ app.post('/api/admin/crm/:inquiryId/mark-contacted', requireStaff, requireStaffR
 }));
 
 async function loadAccountabilityData() {
-  const funding = await db('funding').count({ fundingCount: 'funding_id' }).first();
-  const fundingCount = nullableNumber(funding.fundingCount, 'funding count');
+  const [fundingSummary, allocations, documents] = await Promise.all([
+    db('funding')
+      .count({ fundingCount: 'funding_id' })
+      .sum({ totalAwarded: 'amount_awarded' })
+      .first(),
+    db('project_funding as pf')
+      .join('projects as p', 'p.project_id', 'pf.project_id')
+      .join('pillars as pillar', 'pillar.pillar_id', 'p.pillar_id')
+      .select('p.project_id', 'p.project_name', 'p.project_description', 'pillar.pillar_id', 'pillar.pillar_name')
+      .sum({ amountAllocated: 'pf.amount_allocated' })
+      .groupBy('p.project_id', 'p.project_name', 'p.project_description', 'pillar.pillar_id', 'pillar.pillar_name')
+      .orderBy([{ column: 'pillar.pillar_name' }, { column: 'p.project_name' }]),
+    db('accountability_documents')
+      .select('document_id', 'document_title', 'document_type', 'fiscal_year', 'published_date', 'public_url')
+      .whereNotNull('public_url')
+      .orderBy([{ column: 'fiscal_year', order: 'desc' }, { column: 'published_date', order: 'desc' }]),
+  ]);
+  const fundingCount = nullableNumber(fundingSummary.fundingCount, 'funding count');
+  const totalAwarded = fundingSummary.totalAwarded === null || fundingSummary.totalAwarded === undefined
+    ? 0
+    : nullableNumber(fundingSummary.totalAwarded, 'total awarded funding');
   if (!Number.isSafeInteger(fundingCount) || fundingCount < 0) {
     throw new Error('The database returned an invalid funding count.');
   }
-  const allocations = await db('project_funding as pf')
-    .join('projects as p', 'p.project_id', 'pf.project_id')
-    .select('p.project_id', 'p.project_name', 'p.project_description', 'pf.funding_id', { amountAllocated: 'pf.amount_allocated' })
-    .orderBy('p.project_name');
-  const documents = await db('accountability_documents')
-    .select('document_id', 'document_title', 'document_type', 'fiscal_year', 'published_date', 'public_url')
-    .whereNotNull('public_url')
-    .orderBy([{ column: 'fiscal_year', order: 'desc' }, { column: 'published_date', order: 'desc' }]);
 
   return {
     fundingCount,
+    totalAwarded,
     allocations: allocations.map((allocation) => ({
       projectId: Number(allocation.project_id),
       projectName: allocation.project_name,
       projectDescription: allocation.project_description,
+      pillarId: Number(allocation.pillar_id),
+      pillarName: allocation.pillar_name,
       amountAllocated: nullableNumber(allocation.amountAllocated, 'project allocation'),
-      fundingId: Number(allocation.funding_id),
     })),
     documents: documents.map((document) => ({
       documentId: Number(document.document_id),
