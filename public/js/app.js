@@ -107,6 +107,7 @@
       mobileSidebarOpen: false,
       expandedCrmIds: [],
       crmLoading: false,
+      crmReplyGenerating: false,
       crmLoaded: false,
       crmError: '',
       crmStaffOptions: [],
@@ -1392,7 +1393,7 @@
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || `Request failed (${response.status}).`);
         form.reset();
-        showToast(`Inquiry submitted. Reference #${result.inquiryId}.`, 'success');
+        showToast(`Inquiry submitted. Our team will review your request. Reference #${result.inquiryId}.`, 'success');
       } catch (error) {
         showToast(`Could not submit inquiry: ${error.message}`, 'error');
       } finally {
@@ -2358,20 +2359,41 @@
         showToast(`Could not save triage override: ${error.message}`, 'error');
       }
     }
-    function openAiReply(id) {
+    async function openAiReply(id) {
       const r = state.crmRecords.find((x) => x.id === id);
       if (!r) return;
+      if (state.crmReplyGenerating) {
+        showToast('A reply draft is already being generated.', 'info');
+        return;
+      }
+      state.crmReplyGenerating = true;
       const canEdit = state.auth.role !== 'Viewer' && !state.crmLoading;
-      const draft = `Dear ${r.firstName} ${r.lastName},\n\nThank you for reaching out to Solomon Rise & Care Association regarding ${r.pillars.join(' & ')}. We would love to connect this week to share our verified field results and next steps.\n\nWarm regards,\n${state.auth.name}\nSolomon Rise & Care Association`;
-      openModal(`
-        <div class="modal-header"><h3 class="font-display font-bold">&#10024; AI Draft Reply — ${esc(r.firstName)} ${esc(r.lastName)}</h3><button onclick="closeModal()" style="background:none;border:none;color:#fff;font-size:20px;">&times;</button></div>
-        <div class="modal-body flex flex-col gap-3">
-          <div class="badge badge-gold" style="align-self:flex-start;">Human review required — nothing is sent automatically</div>
-          <textarea rows="7" ${canEdit?'':'disabled'} class="textarea">${esc(draft)}</textarea>
-          ${canEdit ? `<label class="flex items-center gap-2 text-xs font-bold text-forest"><input id="rep-ok" type="checkbox" /> I reviewed this draft and will contact ${esc(r.email)} through our approved email channel.</label>` : ''}
-          <div class="flex justify-end gap-2"><button onclick="closeModal()" class="btn btn-outline btn-sm">Cancel</button>${canEdit ? `<button onclick="markCrmContacted('${r.id}')" class="btn btn-primary btn-sm">Mark Contacted</button>` : ''}</div>
-        </div>
-      `);
+      showToast('Generating a reply draft with Amazon Bedrock…', 'info');
+      try {
+        const response = await fetch(`/api/admin/crm/${r.inquiryId}/draft-reply`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `Request failed (${response.status}).`);
+        if (typeof result.draft !== 'string' || !result.draft.trim()) {
+          throw new Error('Amazon Bedrock returned an empty reply draft.');
+        }
+        openModal(`
+          <div class="modal-header"><h3 class="font-display font-bold">&#10024; AI Draft Reply — ${esc(r.firstName)} ${esc(r.lastName)}</h3><button onclick="closeModal()" style="background:none;border:none;color:#fff;font-size:20px;">&times;</button></div>
+          <div class="modal-body flex flex-col gap-3">
+            <div class="badge badge-gold" style="align-self:flex-start;">Human review required — nothing is sent automatically</div>
+            <textarea rows="7" ${canEdit?'':'disabled'} class="textarea">${esc(result.draft)}</textarea>
+            ${canEdit ? `<label class="flex items-center gap-2 text-xs font-bold text-forest"><input id="rep-ok" type="checkbox" /> I reviewed this draft and will contact ${esc(r.email)} through our approved email channel.</label>` : ''}
+            <div class="flex justify-end gap-2"><button onclick="closeModal()" class="btn btn-outline btn-sm">Close</button>${canEdit ? `<button onclick="markCrmContacted('${r.id}')" class="btn btn-primary btn-sm">Mark Contacted</button>` : ''}</div>
+          </div>
+        `);
+      } catch (error) {
+        showToast(`Could not generate an AI reply draft: ${error.message}`, 'error');
+      } finally {
+        state.crmReplyGenerating = false;
+      }
     }
     async function markCrmContacted(id) {
       if (!document.getElementById('rep-ok')?.checked) { showToast('Check the human-review box first.', 'error'); return; }
