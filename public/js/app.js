@@ -1133,12 +1133,27 @@
 
     function renderPubMap() {
       const projects = getPublishedProjects();
+      const mapProjects = projects.filter((project) => project.latitude !== null && project.longitude !== null);
+      const pillarColors = getImpactMapPillarColors(mapProjects);
       const sel = projects.find((project) => Number(project.projectId) === Number(state.activeMapPinId)) || projects[0] || null;
       return `
         ${renderPubBanner('Where We Work', state.live.map.headline, state.live.map.intro)}
         <div class="container grid grid-map" style="padding-top:32px;align-items:start;">
           <div class="card" style="padding:16px;">
             <div id="impact-map" class="impact-map" aria-label="Map of published SRCA projects in the Solomon Islands"></div>
+            ${pillarColors.size ? `
+              <div class="mt-3">
+                <div class="text-xs font-bold uppercase text-forest mb-2">Map key</div>
+                <div class="impact-map-key">
+                  ${Array.from(pillarColors.entries()).map(([pillar, color]) => `
+                    <div class="impact-map-key-item">
+                      <span class="impact-map-key-dot" style="background:${esc(color)};" aria-hidden="true"></span>
+                      <span>${esc(pillar)}</span>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            ` : ''}
             <div class="text-xs text-muted mt-3">Projects with valid GPS coordinates are shown on the map.</div>
           </div>
           ${sel ? `
@@ -1157,14 +1172,24 @@
       `;
     }
 
+    const IMPACT_MAP_COLORS = ['#D97706', '#38BDF8', '#34A853', '#8B5CF6', '#EF4444'];
+
+    function getImpactMapPillarColors(projects) {
+      const pillarColors = new Map();
+      projects.forEach((project) => {
+        if (!pillarColors.has(project.pillarName)) {
+          pillarColors.set(project.pillarName, IMPACT_MAP_COLORS[pillarColors.size % IMPACT_MAP_COLORS.length]);
+        }
+      });
+      return pillarColors;
+    }
+
     function initializeImpactMap() {
       const mapElement = document.getElementById('impact-map');
       if (!mapElement) return;
 
       const projects = getPublishedProjects().filter((project) => project.latitude !== null && project.longitude !== null);
-      const pillars = [...new Set(projects.map((project) => project.pillarName))];
-      const colors = ['#D97706', '#38BDF8', '#34A853', '#8B5CF6', '#EF4444'];
-      const markerColor = (pillar) => colors[Math.max(0, pillars.indexOf(pillar)) % colors.length];
+      const pillarColors = getImpactMapPillarColors(projects);
       impactMap = L.map(mapElement, { scrollWheelZoom: true }).setView([-9.6, 160], 6);
       const baseLayers = {
         OpenTopoMap: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
@@ -1184,7 +1209,7 @@
           radius: Number(project.projectId) === Number(state.activeMapPinId) ? 10 : 7,
           color: '#FFFFFF',
           weight: 2,
-          fillColor: markerColor(project.pillarName),
+          fillColor: pillarColors.get(project.pillarName) || IMPACT_MAP_COLORS[0],
           fillOpacity: 0.95,
         }).bindTooltip(esc(project.projectName)).on('click', () => {
           state.activeMapPinId = project.projectId;
