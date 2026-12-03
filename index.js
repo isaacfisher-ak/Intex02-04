@@ -1,4 +1,5 @@
 const express = require('express');
+const { rateLimit } = require('express-rate-limit');
 const session = require('express-session');
 const path = require('path');
 const fs = require('fs');
@@ -19,6 +20,7 @@ const { CognitoJwtVerifier } = require('aws-jwt-verify');
 const db = require('./db');
 const siteContentStore = require('./site-content-store');
 const bedrockService = require('./bedrock-service');
+const contactEmailService = require('./contact-email-service');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -39,6 +41,14 @@ app.use(session({
 }));
 app.use('/vendor/leaflet', express.static(path.join(__dirname, 'node_modules', 'leaflet', 'dist')));
 app.use(express.json({ limit: '1mb' }));
+
+const contactFormRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many contact submissions. Please try again later.' },
+});
 
 function asyncRoute(handler) {
   return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
@@ -106,7 +116,7 @@ function serializeForHtml(value) {
   })[character]);
 }
 
-function getClientSiteContent(siteContent) {
+function getClientSiteContent(siteContent, includeAdminContactSettings = false) {
   const clientContent = JSON.parse(JSON.stringify(siteContent));
   clientContent.availableProjectIds = getAvailableProjectIds(siteContent);
   const liveFeaturedProjectIds = Array.isArray(clientContent.live.work.featuredProjectIds)
@@ -124,6 +134,10 @@ function getClientSiteContent(siteContent) {
     clientContent.live[pageKey] = {};
     if (clientContent.drafts[pageKey]) clientContent.drafts[pageKey] = {};
   });
+  if (!includeAdminContactSettings) {
+    delete clientContent.live.contact.formRecipient;
+    if (clientContent.drafts.contact) delete clientContent.drafts.contact.formRecipient;
+  }
   delete clientContent.live.university;
   delete clientContent.drafts.university;
   delete clientContent.versionHistory.university;
@@ -342,6 +356,12 @@ function nullableRequestText(value, fieldName, maxLength, preserveWhitespace) {
     throw errorWithStatus(`${fieldName} must be ${maxLength} characters or fewer.`, 400);
   }
   return normalized;
+}
+
+function isValidEmailAddress(value) {
+  return typeof value === 'string' &&
+    value.length <= 254 &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
 function nullableRequestNumber(value, fieldName, integerOnly) {
@@ -583,6 +603,67 @@ app.get('/health/db', async (req, res) => {
     return res.status(503).json({ status: 'unavailable' });
   }
 });
+
+app.post('/api/public/contact-messages', contactFormRateLimit, asyncRoute(async (req, res) => {
+  if (!isContentObject(req.body)) {
+    return res.status(400).json({ error: 'Contact form data must be provided.' });
+  }
+
+  const requiredText = (value, fieldName, maxLength) => {
+    const text = nullableRequestText(value, fieldName, maxLength, false);
+    if (!text) throw errorWithStatus(`${fieldName} is required.`, 400);
+    return text;
+  };
+  const firstName = requiredText(req.body.firstName, 'First name', 100);
+  const lastName = requiredText(req.body.lastName, 'Last name', 100);
+  const email = requiredText(req.body.email, 'Email', 254).toLowerCase();
+  if (!isValidEmailAddress(email)) {
+    throw errorWithStatus('Enter a valid email address.', 400);
+  }
+
+  const topic = requiredText(req.body.topic, 'Message topic', 40);
+  const validTopics = ['General question', 'Partnership', 'Donation', 'Volunteering', 'Other'];
+  if (!validTopics.includes(topic)) {
+    throw errorWithStatus('Select a valid message topic.', 400);
+  }
+  const message = nullableRequestText(req.body.message, 'Message', 600, false) || '';
+
+  const siteContent = await siteContentStore.readSiteContent();
+  const recipient = siteContent.live.contact.formRecipient;
+  if (!isValidEmailAddress(recipient)) {
+    return res.status(503).json({ error: 'Contact form recipient is not configured.' });
+  }
+  if (!contactEmailService.isConfigured()) {
+    return res.status(503).json({ error: 'Contact email delivery is not configured with a verified SES sender.' });
+  }
+
+  const text = [
+    `Name: ${firstName} ${lastName}`,
+    `Email: ${email}`,
+    `Message topic: ${topic}`,
+    '',
+    'Message:',
+    message || '(No message provided)',
+  ].join('\n');
+
+  try {
+    await contactEmailService.sendContactMessage({
+      recipient,
+      replyTo: email,
+      subject: `Contact form: ${topic}`,
+      text,
+    });
+  } catch (error) {
+    console.error('Contact form email delivery failed:', {
+      name: error.name || 'UnknownError',
+      message: error.message || 'No error message',
+      requestId: error.$metadata?.requestId,
+    });
+    throw errorWithStatus('Unable to deliver the contact message.', 502);
+  }
+
+  res.json({ message: 'Your message has been sent.' });
+}));
 
 app.post('/api/public/inquiries', asyncRoute(async (req, res) => {
   if (!db) {
@@ -1421,6 +1502,13 @@ app.post('/api/site-content/:pageKey/draft', requireStaff, requireStaffRole(['Ad
   if (!isContentObject(draft)) {
     return res.status(400).json({ error: 'Draft content must be a JSON object.' });
   }
+  if (req.params.pageKey === 'contact') {
+    const recipient = nullableRequestText(draft.formRecipient, 'Contact form recipient email', 254, false);
+    if (!recipient || !isValidEmailAddress(recipient)) {
+      return res.status(400).json({ error: 'Enter a valid contact form recipient email address.' });
+    }
+    draft.formRecipient = recipient.toLowerCase();
+  }
 
   const savedDraft = await siteContentStore.updateSiteContent((content) => {
     content.drafts[req.params.pageKey] = draft;
@@ -1432,6 +1520,14 @@ app.post('/api/site-content/:pageKey/draft', requireStaff, requireStaffRole(['Ad
 
 app.post('/api/site-content/:pageKey/publish', requireStaff, requireStaffRole(['Admin', 'Boss']), validatePageKey, asyncRoute(async (req, res) => {
   const by = String(req.session.staff.name || req.session.staff.email || req.session.staff.username).slice(0, 100);
+
+  if (req.params.pageKey === 'contact') {
+    const siteContent = await siteContentStore.readSiteContent();
+    const draft = siteContent.drafts.contact;
+    if (siteContent.hasDraft.contact && draft && !isValidEmailAddress(draft.formRecipient)) {
+      return res.status(400).json({ error: 'The contact form recipient email must be valid before publishing.' });
+    }
+  }
 
   if (req.params.pageKey === 'work') {
     const siteContent = await siteContentStore.readSiteContent();
@@ -2157,7 +2253,7 @@ pageRoutes.forEach(({ path: routePath, view, title, mode, page, bossOnly }) => {
       initialMode: mode,
       initialPage: page,
       fieldOfficerCount: res.locals.fieldOfficerCount,
-      siteContentJson: serializeForHtml(getClientSiteContent(res.locals.siteContent)),
+      siteContentJson: serializeForHtml(getClientSiteContent(res.locals.siteContent, mode === 'admin')),
       siteProjectsJson: serializeForHtml(publicProjects),
       accountabilityDataJson: serializeForHtml(publicAccountabilityData),
       staffUser: req.session.staff || null,
@@ -2177,6 +2273,8 @@ app.use((error, req, res, next) => {
         : req.method === 'GET' ? 'Unable to load admin project data.' : 'Unable to update admin project data.'
       : req.path === '/api/public/inquiries'
         ? 'Unable to submit inquiry.'
+      : req.path === '/api/public/contact-messages'
+        ? 'Unable to send contact email.'
       : req.method === 'POST' && req.path.startsWith('/api/site-content/')
         ? 'Unable to save site content.'
         : 'Unable to load site data.';

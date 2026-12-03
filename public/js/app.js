@@ -1331,9 +1331,76 @@
               </div>
             `).join('')}
           </div>
-          ${renderErdInquiryForm('Contact')}
+          <section class="contact-form card">
+            <h2 class="font-display text-xl font-bold text-forest mb-4">Contact Form</h2>
+            <form onsubmit="submitContactMessage(event)" class="contact-form-grid">
+              <div class="contact-form-field contact-form-name">
+                <label for="contact-first-name" class="field-label">Name <span class="text-coral">*</span></label>
+                <div class="contact-form-name-grid">
+                  <div>
+                    <label for="contact-first-name" class="text-xs text-muted">First</label>
+                    <input id="contact-first-name" name="firstName" class="input" autocomplete="given-name" maxlength="100" required />
+                  </div>
+                  <div>
+                    <label for="contact-last-name" class="text-xs text-muted">Last</label>
+                    <input id="contact-last-name" name="lastName" class="input" autocomplete="family-name" maxlength="100" required />
+                  </div>
+                </div>
+              </div>
+              <div class="contact-form-field">
+                <label for="contact-email" class="field-label">Email <span class="text-coral">*</span></label>
+                <input id="contact-email" name="email" type="email" class="input" autocomplete="email" maxlength="254" required />
+              </div>
+              <div class="contact-form-field">
+                <label for="contact-topic" class="field-label">Message Topic <span class="text-coral">*</span></label>
+                <select id="contact-topic" name="topic" class="select" required>
+                  <option value="" selected disabled>Select Option</option>
+                  ${['General question', 'Partnership', 'Donation', 'Volunteering', 'Other'].map((topic) => `<option value="${esc(topic)}">${esc(topic)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="contact-form-field contact-form-message">
+                <label for="contact-message" class="field-label">Message</label>
+                <textarea id="contact-message" name="message" class="textarea" maxlength="600" oninput="document.getElementById('contact-message-count').textContent=this.value.length"></textarea>
+                <div id="contact-message-count" class="text-xs text-muted">0 of 600 max characters</div>
+              </div>
+              <p class="contact-form-notice text-xs text-muted">Messages go to the recipient address configured by SRCA staff.</p>
+              <div class="contact-form-submit">
+                <button type="submit" class="btn btn-primary">Submit</button>
+              </div>
+            </form>
+          </section>
         </div>
       `;
+    }
+
+    async function submitContactMessage(e) {
+      e.preventDefault();
+      const form = e.currentTarget;
+      const submitButton = form.querySelector('button[type="submit"]');
+      if (submitButton.disabled) return;
+      submitButton.disabled = true;
+      try {
+        const response = await fetch('/api/public/contact-messages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            firstName: form.elements.firstName.value.trim(),
+            lastName: form.elements.lastName.value.trim(),
+            email: form.elements.email.value.trim(),
+            topic: form.elements.topic.value,
+            message: form.elements.message.value.trim(),
+          }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `Request failed (${response.status}).`);
+        form.reset();
+        document.getElementById('contact-message-count').textContent = '0 of 600 max characters';
+        showToast(result.message || 'Your message has been sent.', 'success');
+      } catch (error) {
+        showToast(`Could not send your message: ${error.message}`, 'error');
+      } finally {
+        submitButton.disabled = false;
+      }
     }
 
     function renderErdInquiryForm(currentLabel) {
@@ -2119,11 +2186,16 @@
       const d = getDraft('contact');
       const dis = state.auth.role === 'Viewer' ? 'disabled' : '';
       return `
-        ${renderPageEditorBar('contact', 'Edit Contact & Footer', 'Manage named contact persons, office location, and the site-wide footer tagline.', 'contact')}
+        ${renderPageEditorBar('contact', 'Edit Contact & Footer', 'Manage named contact persons, office location, the footer tagline, and the Contact form recipient.', 'contact')}
         <div class="flex flex-col gap-5">
           <div class="card flex flex-col gap-3">
             <div><label class="field-label">Office Location</label><input ${dis} class="input" value="${esc(d.officeLocation)}" oninput="getDraft('contact').officeLocation=this.value; markDraft('contact')" /></div>
             <div><label class="field-label">Footer Tagline</label><textarea ${dis} rows="2" class="textarea" oninput="getDraft('contact').footerTagline=this.value; markDraft('contact')">${esc(d.footerTagline)}</textarea></div>
+            <div>
+              <label class="field-label">Contact Form Recipient Email</label>
+              <input ${dis} type="email" class="input" value="${esc(d.formRecipient === undefined ? state.live.contact.formRecipient : d.formRecipient)}" oninput="getDraft('contact').formRecipient=this.value; markDraft('contact')" />
+              <p class="text-xs text-muted mt-1">Published Contact form messages will be sent to this address.</p>
+            </div>
           </div>
           <div class="card flex flex-col gap-3">
             <div class="flex justify-between items-center">

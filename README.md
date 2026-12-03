@@ -24,6 +24,12 @@ unchanged as a reference template.
    `aws sts get-caller-identity --profile <profile-name>`. Merely setting
    `AWS_PROFILE` does not create a profile or credentials.
 
+   The public Contact form sends messages through Amazon SES v2. Set
+   `CONTACT_FORM_REGION` and `CONTACT_FORM_FROM_EMAIL` to a verified SES sender
+   identity. Local AWS credentials or the deployment instance role must allow
+   `ses:SendEmail`; while SES is in its sandbox, the recipient must also be
+   verified. The visitor's address is used as Reply-To, not From.
+
    Bedrock uses an Amazon Bedrock API key, not the AWS profile. Create a key in
    the Bedrock console's **API keys** section and set it as
    `AWS_BEARER_TOKEN_BEDROCK` in your local `.env` or hosting environment. Keep
@@ -53,9 +59,10 @@ the public inquiry forms without sample records, also run
 `scripts/migrate_get_involved_inquiries.sql` to add their lookup choices. To
 load sample records instead, run `scripts/seed_sample_data.sql` first; it
 includes those choices. Apply the migration to an existing database before
-accepting public inquiries. The Get Involved and Contact forms save submitters,
-organization details, inquiries, and their selected pillars and support types
-in the CRM tables.
+accepting public inquiries. The Get Involved form saves submitter and inquiry
+details in the CRM tables. The Contact form sends its submissions through SES
+without saving them to the database. Its recipient is managed in the Contact &
+Footer admin editor and takes effect when the draft is published.
 The home-page staff headline counts rows in `staff` where `staff_role` is
 `Field Officer`; its location and established-year text are static.
 
