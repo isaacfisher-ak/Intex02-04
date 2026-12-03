@@ -568,6 +568,9 @@ app.use((req, res, next) => {
   }
   next();
 });
+const fieldRouter = require('./routes/field');
+app.use('/field', fieldRouter(requireStaff));
+app.use('/field', requireStaff, express.static(path.join(__dirname, 'public', 'field')));
 app.use(express.static(path.join(__dirname, 'public')));
 app.get('/health', (req, res) => res.status(200).json({ status: 'ok' }));
 app.get('/health/db', async (req, res) => {
