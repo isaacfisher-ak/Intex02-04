@@ -105,7 +105,11 @@
       editWorkPillar: 'Education',
       cmsTextSize: 'small',
       mobileSidebarOpen: false,
-      expandedCrmIds: ['INQ-1001'],
+      expandedCrmIds: [],
+      crmLoading: false,
+      crmLoaded: false,
+      crmError: '',
+      crmStaffOptions: [],
       staffUsers: [],
       staffLoading: false,
       staffError: '',
@@ -121,7 +125,6 @@
           role: user.role || 'Viewer',
         } : { isLoggedIn: false, name: '', initials: '', email: '', role: '' };
       })(),
-      staffList: ['Jordan Davis', 'Sarah Jenkins', 'David Kera', 'Unassigned'],
 
       // CMS Live, Drafts & Version History
       live: deepClone(initialLive),
@@ -141,66 +144,8 @@
       ],
 
       // CRM
-      crmAccuracy: { correct: 28, total: 30 },
       crmFilters: { search: '', type: 'All', status: 'All', pillar: 'All', owner: 'All' },
-      crmRecords: [
-        {
-          id: 'INQ-1001', submitterId: 'SUB-201', repeatSubmitter: false,
-          title: 'Dr.', firstName: 'Elena', lastName: 'Vance', email: 'e.vance@university.edu', phone: '+1 (801) 555-0192',
-          organization: 'BYU Marriott School â€” Global Impact Lab', role: 'Faculty Director', university: 'Brigham Young University', program: 'IS Capstone',
-          inquiryType: 'University', pillars: ['Basic Human Needs', 'Education'], supportTypes: ['Student Projects', 'Expertise'],
-          givingRange: 'N/A', country: 'United States', state: 'Utah', sourcePage: 'University Board â†’ Get Involved',
-          submittedAt: '2026-11-28 14:22 UTC', newsletterOptIn: true, consentToBeContacted: true,
-          message: 'Interested in sponsoring 2 senior capstone teams for solar water pump telemetry and offline literacy tools in Malaita.',
-          status: 'In conversation', overdue: false, staffOwner: 'Sarah Jenkins', lastResponseAt: '2026-11-30 16:05 UTC',
-          staffNotes: 'Sent capstone rubric PDF. Follow-up Zoom scheduled for Thursday.',
-          aiTriageValue: 'High-Value University Partner', aiSpamFlag: 'Clean (0.02)', aiSuggestedOwner: 'Sarah Jenkins', aiOverrideType: 'None',
-          aiOverrideLog: ['2026-11-28 14:22 â€” Auto-triaged (Confidence: 96%)'],
-          additionalContacts: [{ firstName: 'Liam', lastName: 'Brooks', email: 'l.brooks@university.edu', relation: 'Student Team Lead' }],
-        },
-        {
-          id: 'INQ-1002', submitterId: 'SUB-202', repeatSubmitter: false,
-          title: 'Mr.', firstName: 'Marcus', lastName: 'Sterling', email: 'msterling@pacifichorizon.org', phone: '+1 (415) 555-0148',
-          organization: 'Pacific Horizon Foundation', role: 'Senior Program Officer', university: '', program: '',
-          inquiryType: 'Funder', pillars: ['Education'], supportTypes: ['Funding'],
-          givingRange: '$25,000â€“$50,000', country: 'United States', state: 'California', sourcePage: 'Accountability â†’ Get Involved',
-          submittedAt: '2026-11-23 09:10 UTC', newsletterOptIn: true, consentToBeContacted: true,
-          message: 'Requesting 2026 governance docs and a $25kâ€“$50k rural literacy grant proposal for Malaita Province.',
-          status: 'New', overdue: true, staffOwner: 'Unassigned', lastResponseAt: 'No response yet (>5 business days)',
-          staffNotes: 'Needs board-approved 2026 governance packet attached to first reply.',
-          aiTriageValue: 'Institutional Funder ($25kâ€“$50k)', aiSpamFlag: 'Clean (0.01)', aiSuggestedOwner: 'Sarah Jenkins', aiOverrideType: 'None',
-          aiOverrideLog: ['2026-11-23 09:10 â€” Auto-triaged as High-Priority Funder'],
-          additionalContacts: [{ firstName: 'Hannah', lastName: 'Cho', email: 'hcho@pacifichorizon.org', relation: 'Grants Manager' }],
-        },
-        {
-          id: 'INQ-1003', submitterId: 'SUB-203', repeatSubmitter: true,
-          title: 'Ms.', firstName: 'Elena', lastName: 'Vaki', email: 'elena@pacificskillshub.com', phone: '+677 24810',
-          organization: 'Pacific Skills Hub', role: 'Managing Director', university: '', program: '',
-          inquiryType: 'Business', pillars: ['Job Creation'], supportTypes: ['Mentoring', 'Expertise'],
-          givingRange: 'N/A', country: 'Solomon Islands', state: 'Honiara', sourcePage: 'Businesses â†’ Get Involved',
-          submittedAt: '2026-11-25 03:40 UTC', newsletterOptIn: true, consentToBeContacted: true,
-          message: 'We can provide pro-bono bookkeeping workshops for SRCA small business managers in Honiara.',
-          status: 'Partner/Donor', overdue: false, staffOwner: 'David Kera', lastResponseAt: '2026-11-29 22:15 UTC',
-          staffNotes: 'Repeat submitter (matched SUB-203). Workshop dates confirmed for Dec 10â€“12.',
-          aiTriageValue: 'Active Strategic Partner', aiSpamFlag: 'Clean (0.01)', aiSuggestedOwner: 'David Kera', aiOverrideType: 'None',
-          aiOverrideLog: ['2026-11-25 03:40 â€” Matched existing SubmitterID SUB-203'],
-          additionalContacts: [],
-        },
-        {
-          id: 'INQ-1004', submitterId: 'SUB-204', repeatSubmitter: false,
-          title: 'Mr.', firstName: 'David', lastName: 'Talo', email: 'david.talo@example.com', phone: '+1 (801) 555-0177',
-          organization: 'Individual Donor', role: '', university: '', program: '',
-          inquiryType: 'Donor', pillars: ['Basic Human Needs'], supportTypes: ['Funding'],
-          givingRange: '$5,000â€“$25,000', country: 'United States', state: 'Utah', sourcePage: 'Impact Map â†’ Get Involved',
-          submittedAt: '2026-11-29 19:05 UTC', newsletterOptIn: false, consentToBeContacted: true,
-          message: 'Would like to sponsor a complete gravity-fed clean water filtration station in East Guadalcanal.',
-          status: 'Contacted', overdue: false, staffOwner: 'Sarah Jenkins', lastResponseAt: '2026-11-30 11:30 UTC',
-          staffNotes: 'Sent water station cost breakdown ($4,200 per unit).',
-          aiTriageValue: 'Major Individual Donor ($5kâ€“$25k)', aiSpamFlag: 'Clean (0.03)', aiSuggestedOwner: 'Sarah Jenkins', aiOverrideType: 'None',
-          aiOverrideLog: ['2026-11-29 19:05 â€” Auto-triaged as Major Donor'],
-          additionalContacts: [],
-        },
-      ],
+      crmRecords: [],
       aiDonorDraft: '',
       aiDonorSignedOff: false,
     };
@@ -579,7 +524,7 @@
       const canRestore = canApproveSiteDrafts();
       openModal(`
         <div class="modal-header">
-          <h3 class="font-display font-bold">Version History â€” ${esc(label)}</h3>
+          <h3 class="font-display font-bold">Version History — ${esc(label)}</h3>
           <button onclick="closeModal()" style="background:none;border:none;color:#fff;font-size:20px;">&times;</button>
         </div>
         <div class="modal-body">
@@ -640,7 +585,7 @@
     const PUBLIC_PAGES = [
       ['home', 'Home'], ['about', 'About'], ['work', 'Our Work'], ['map', 'Impact Map'],
       ['businesses', 'Businesses'], ['accountability', 'Accountability'],
-      ['involved', 'Get Involved'], ['university', 'University Board'], ['contact', 'Contact'],
+      ['involved', 'Get Involved'], ['contact', 'Contact'],
     ];
 
     const PUBLIC_PATHS = {
@@ -651,7 +596,6 @@
       businesses: '/businesses',
       accountability: '/accountability',
       involved: '/get-involved',
-      university: '/university',
       contact: '/contact',
     };
     const ADMIN_PATHS = {
@@ -663,7 +607,6 @@
       'edit-businesses': '/admin/site/businesses',
       'edit-accountability': '/admin/site/accountability',
       'edit-involved': '/admin/site/get-involved',
-      'edit-university': '/admin/site/university',
       'edit-contact': '/admin/site/contact',
       field: '/admin/field-review',
       'ai-updates': '/admin/ai-donor-updates',
@@ -677,7 +620,6 @@
       businesses: 'Businesses',
       accountability: 'Accountability',
       involved: 'Get Involved',
-      university: 'University Project Board',
       contact: 'Contact',
       login: 'Staff Login',
       crm: 'CRM',
@@ -688,7 +630,6 @@
       'edit-businesses': 'Edit Businesses',
       'edit-accountability': 'Edit Accountability',
       'edit-involved': 'Edit Get Involved',
-      'edit-university': 'Edit University Board',
       'edit-contact': 'Edit Contact',
       field: 'Field Review',
       'ai-updates': 'AI Donor Updates',
@@ -747,6 +688,7 @@
       updatePageTitle(page);
       state.mobileSidebarOpen = false;
       render();
+      if (page === 'crm') loadCrmRecords();
       if (page === 'staff') loadStaffUsers();
       window.scrollTo({ top: 0, behavior: 'smooth' });
       if (page === 'edit-work') loadProjectCatalog();
@@ -790,6 +732,7 @@
         updatePageTitle(route.page);
       }
       render();
+      if (state.mode === 'admin' && state.adminPage === 'crm') loadCrmRecords();
       if (state.mode === 'admin' && state.adminPage === 'edit-work') loadProjectCatalog();
       if (state.mode === 'admin' && state.adminPage === 'field') loadProjectWorkspace();
     }
@@ -809,7 +752,7 @@
     }
 
     // =========================================================================
-    // 4. PUBLIC SITE RENDERER (ALL 9 PAGES)
+    // 4. PUBLIC SITE RENDERER
     // =========================================================================
     function renderPublicShell() {
       const p = state.publicPage;
@@ -820,7 +763,6 @@
       else if (p === 'map') body = renderPubMap();
       else if (p === 'businesses') body = renderPubBusinesses();
       else if (p === 'accountability') body = renderPubAccountability();
-      else if (p === 'university') body = renderPubUniversity();
       else if (p === 'involved') body = renderPubInvolved();
       else if (p === 'contact') body = renderPubContact();
 
@@ -854,7 +796,6 @@
                 <button onclick="goPublic('about')" style="background:none;border:none;color:#D5E4DD;text-align:left;">About SRCA</button>
                 <button onclick="goPublic('work')" style="background:none;border:none;color:#D5E4DD;text-align:left;">Our Work</button>
                 <button onclick="goPublic('map')" style="background:none;border:none;color:#D5E4DD;text-align:left;">Impact Map</button>
-                <button onclick="goPublic('university')" style="background:none;border:none;color:#D5E4DD;text-align:left;">University Board</button>
               </div>
               <div class="flex flex-col gap-2 text-sm">
                 <div class="font-display font-bold text-xs uppercase" style="color:#fff;">Connect</div>
@@ -1247,24 +1188,62 @@
 
     function renderPubAccountability() {
       const data = state.accountabilityData;
+      const formatUsd = (value) => new Intl.NumberFormat('en-US', {
+        style: 'currency',
+        currency: 'USD',
+      }).format(Number(value));
+      const allocationsByPillar = new Map();
+      data.allocations.forEach((allocation) => {
+        const pillarName = allocation.pillarName || 'Other';
+        if (!allocationsByPillar.has(pillarName)) allocationsByPillar.set(pillarName, []);
+        allocationsByPillar.get(pillarName).push(allocation);
+      });
+      const allocationGroups = [...allocationsByPillar.entries()].map(([pillarName, allocations]) => ({
+        pillarName,
+        allocations,
+        total: allocations.reduce((sum, allocation) => sum + Number(allocation.amountAllocated), 0),
+      }));
+      const largestProjectAllocation = Math.max(
+        0,
+        ...data.allocations.map((allocation) => Number(allocation.amountAllocated))
+      );
       return `
         ${renderPubBanner('Transparency', 'Accountability & Governance', 'This page displays funding, project-allocation, and document records currently available in the connected database.')}
         <div class="container flex flex-col gap-6" style="padding-top:32px;max-width:920px;">
-          <div class="card">
-            <h2 class="font-display text-xl font-bold text-forest">Funding records</h2>
-            <p class="text-sm text-muted mt-2">${data.fundingCount ? `${data.fundingCount} funding ${data.fundingCount === 1 ? 'record is' : 'records are'} available.` : 'No funding records are available.'}</p>
+          <div class="card text-center">
+            <div class="text-xs font-bold uppercase text-teal">Funding awards</div>
+            <div class="font-display font-bold text-forest mt-2" style="font-size:clamp(30px,5vw,44px);line-height:1.15;">${formatUsd(data.totalAwarded)}</div>
+            <div class="text-xs font-semibold text-muted mt-2">Total funding awarded · ${Number(data.fundingCount).toLocaleString()} records</div>
           </div>
-          <div class="card">
-            <h2 class="font-display text-xl font-bold text-forest mb-3">Project funding allocations</h2>
-            ${data.allocations.length ? `<div class="flex flex-col gap-2">${data.allocations.map((allocation) => `
-              <div class="flex justify-between gap-3 text-sm">
-                <div class="flex-1 text-forest">
-                  <div>${esc(allocation.projectName)}</div>
-                  ${renderProjectDescription(allocation.projectDescription, 'text-xs text-muted mt-1')}
+          <div>
+            <div class="text-xs font-bold uppercase text-teal">Where funding goes</div>
+            <h2 class="font-display text-2xl font-bold text-forest mb-4">Project allocations by pillar</h2>
+            ${allocationGroups.length ? `<div class="grid grid-2">${allocationGroups.map((group) => `
+              <section class="card">
+                <div class="flex justify-between items-center gap-3 mb-4">
+                  <h3 class="font-display font-bold text-forest">${esc(group.pillarName)}</h3>
+                  <span class="text-sm font-bold text-teal">${formatUsd(group.total)}</span>
                 </div>
-                <span class="text-muted">${allocation.amountAllocated === null ? 'Amount not recorded' : `${Number(allocation.amountAllocated).toLocaleString()} (currency not specified)`}</span>
-              </div>
-            `).join('')}</div>` : `<p class="text-sm text-muted">No project funding allocations are available.</p>`}
+                <div class="flex flex-col gap-4">
+                  ${group.allocations.map((allocation) => {
+                    const amount = Number(allocation.amountAllocated);
+                    const percent = largestProjectAllocation > 0 ? (amount / largestProjectAllocation) * 100 : 0;
+                    return `
+                      <div>
+                        <div class="flex justify-between items-center gap-3 text-sm mb-2">
+                          <span class="font-semibold text-forest">${esc(allocation.projectName)}</span>
+                          <span class="text-muted shrink-0">${formatUsd(amount)}</span>
+                        </div>
+                        <div class="funding-bar-track" aria-hidden="true">
+                          <div class="funding-bar-fill" style="width:${percent}%;"></div>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </section>
+            `).join('')}</div>` : `<div class="card text-center text-muted">No project funding allocations are available.</div>`}
+            <p class="text-xs text-muted mt-2">Bar lengths compare each project with the largest allocation shown.</p>
           </div>
           <div>
             <h2 class="font-display text-xl font-bold text-forest mb-3">Published accountability documents</h2>
@@ -1287,15 +1266,6 @@
               }).join('') : `<div class="card text-center text-muted" style="grid-column:1/-1;">No published accountability documents are available.</div>`}
             </div>
           </div>
-        </div>
-      `;
-    }
-
-    function renderPubUniversity() {
-      return `
-        ${renderPubBanner('Student Innovation', 'University Project Board', 'University projects and capstone opportunities are not represented in the connected database schema.')}
-        <div class="container" style="padding-top:32px;">
-          <div class="card text-center text-muted">No university project records are available in the connected database.</div>
         </div>
       `;
     }
@@ -1347,7 +1317,7 @@
       const orgReq = ['Funder', 'University', 'Business'].includes(sel);
       const isUni = sel === 'University';
       const isGiving = ['Donor', 'Funder'].includes(sel);
-      const sourcePath = `${state.lastPublicPage} â†’ ${currentLabel}`;
+      const sourcePath = `${state.lastPublicPage} → ${currentLabel}`;
       return `
         <form id="erd-form" onsubmit="submitPublicInquiry(event)" class="card flex flex-col gap-4">
           <div class="flex flex-wrap items-center justify-between gap-2" style="padding-bottom:12px;border-bottom:1px solid #F1F5F9;">
@@ -1387,7 +1357,7 @@
           ${isGiving ? `
             <div>
               <label class="field-label">Giving Range</label>
-              <select id="f-giving" class="select"><option>Under $1,000</option><option>$1,000â€“$5,000</option><option>$5,000â€“$25,000</option><option>$25,000â€“$50,000</option><option>$50,000+</option></select>
+              <select id="f-giving" class="select"><option>Under $1,000</option><option>$1,000-$5,000</option><option>$5,000-$25,000</option><option>$25,000-$50,000</option><option>$50,000+</option></select>
             </div>
           ` : ''}
           <div>
@@ -1415,46 +1385,50 @@
       `;
     }
 
-    function submitPublicInquiry(e) {
+    async function submitPublicInquiry(e) {
       e.preventDefault();
       const pillars = Array.from(document.querySelectorAll('input[name="f-pillars"]:checked')).map((c) => c.value);
       const supportTypes = Array.from(document.querySelectorAll('input[name="f-support"]:checked')).map((c) => c.value);
       if (!pillars.length || !supportTypes.length) { showToast('Select at least one Pillar and one Support Type.', 'error'); return; }
-      const email = document.getElementById('f-email').value.trim();
-      const existing = state.crmRecords.find((r) => r.email.toLowerCase() === email.toLowerCase());
-      const id = 'INQ-' + (1001 + state.crmRecords.length);
-      const type = document.getElementById('f-type').value;
-      state.crmRecords.unshift({
-        id,
-        submitterId: existing ? existing.submitterId : 'SUB-' + (201 + state.crmRecords.length),
-        repeatSubmitter: !!existing,
-        title: document.getElementById('f-title').value,
-        firstName: document.getElementById('f-first').value.trim(),
-        lastName: document.getElementById('f-last').value.trim(),
-        email,
-        phone: document.getElementById('f-phone').value.trim() || 'â€”',
-        organization: document.getElementById('f-org').value.trim() || 'Individual',
-        role: document.getElementById('f-role').value.trim(),
-        university: document.getElementById('f-uni') ? document.getElementById('f-uni').value.trim() : '',
-        program: document.getElementById('f-prog') ? document.getElementById('f-prog').value.trim() : '',
-        inquiryType: type, pillars, supportTypes,
-        givingRange: document.getElementById('f-giving') ? document.getElementById('f-giving').value : 'N/A',
-        country: document.getElementById('f-country').value,
-        state: document.getElementById('f-state').value.trim(),
-        sourcePage: document.getElementById('f-source').value,
-        submittedAt: nowStamp(),
-        newsletterOptIn: document.getElementById('f-news').checked,
-        consentToBeContacted: true,
-        message: document.getElementById('f-msg').value.trim(),
-        status: 'New', overdue: false, staffOwner: 'Sarah Jenkins', lastResponseAt: 'Awaiting first reply',
-        staffNotes: existing ? `Matched repeat submitter (${existing.submitterId}).` : 'New public web inquiry.',
-        aiTriageValue: `AI Triaged (${type})`, aiSpamFlag: 'Clean (0.01)', aiSuggestedOwner: 'Sarah Jenkins', aiOverrideType: 'None',
-        aiOverrideLog: [`${nowStamp()} â€” Auto-triaged (${type})`],
-        additionalContacts: [],
-      });
-      state.expandedCrmIds = [id];
-      e.target.reset();
-      showToast(`Inquiry ${id} submitted and routed to CRM!`, 'success');
+      const form = e.currentTarget;
+      const submitButton = form.querySelector('button[type="submit"]');
+      if (submitButton.disabled) return;
+      submitButton.disabled = true;
+      try {
+        const response = await fetch('/api/public/inquiries', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            inquiryType: document.getElementById('f-type').value,
+            title: document.getElementById('f-title').value,
+            firstName: document.getElementById('f-first').value.trim(),
+            lastName: document.getElementById('f-last').value.trim(),
+            email: document.getElementById('f-email').value.trim(),
+            phone: document.getElementById('f-phone').value.trim(),
+            organization: document.getElementById('f-org').value.trim(),
+            role: document.getElementById('f-role').value.trim(),
+            university: document.getElementById('f-uni') ? document.getElementById('f-uni').value.trim() : '',
+            program: document.getElementById('f-prog') ? document.getElementById('f-prog').value.trim() : '',
+            country: document.getElementById('f-country').value,
+            state: document.getElementById('f-state').value.trim(),
+            givingRange: document.getElementById('f-giving') ? document.getElementById('f-giving').value : '',
+            pillars,
+            supportTypes,
+            sourcePage: document.getElementById('f-source').value,
+            message: document.getElementById('f-msg').value.trim(),
+            newsletterOptIn: document.getElementById('f-news').checked,
+            consentToBeContacted: document.getElementById('f-consent').checked,
+          }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `Request failed (${response.status}).`);
+        form.reset();
+        showToast(`Inquiry submitted. Reference #${result.inquiryId}.`, 'success');
+      } catch (error) {
+        showToast(`Could not submit inquiry: ${error.message}`, 'error');
+      } finally {
+        submitButton.disabled = false;
+      }
     }
 
     // =========================================================================
@@ -1609,6 +1583,42 @@
       goAdmin('crm');
     }
 
+    async function loadCrmRecords() {
+      if (state.crmLoading) return;
+      state.crmLoading = true;
+      state.crmError = '';
+      if (state.mode === 'admin' && state.adminPage === 'crm') render();
+      try {
+        const response = await fetch('/api/admin/crm');
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Unable to load CRM records.');
+        if (!Array.isArray(result.records) || !Array.isArray(result.staffOptions)) {
+          throw new Error('The CRM response was invalid.');
+        }
+        state.crmRecords = result.records;
+        state.crmStaffOptions = result.staffOptions;
+        state.crmLoaded = true;
+        state.expandedCrmIds = state.expandedCrmIds.filter((id) => state.crmRecords.some((record) => record.id === id));
+      } catch (error) {
+        state.crmError = error.message;
+      } finally {
+        state.crmLoading = false;
+        if (state.mode === 'admin' && state.adminPage === 'crm') render();
+      }
+    }
+
+    async function requestCrmChange(url, method, body) {
+      const response = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || `Request failed (${response.status}).`);
+      await loadCrmRecords();
+      return result;
+    }
+
     async function loadStaffUsers() {
       state.staffLoading = true;
       state.staffError = '';
@@ -1714,8 +1724,7 @@
       ['edit-businesses', 'businesses', '5. Our Businesses'],
       ['edit-accountability', 'accountability', '6. Accountability'],
       ['edit-involved', 'involved', '7. Get Involved'],
-      ['edit-university', 'university', '8. University Board'],
-      ['edit-contact', 'contact', '9. Contact & Footer'],
+      ['edit-contact', 'contact', '8. Contact & Footer'],
     ];
 
     function renderAdminShell() {
@@ -1735,7 +1744,7 @@
           </button>
 
           <button onclick="state.editSiteExpanded=!state.editSiteExpanded; render()" class="side-btn">
-            <span>Site Content (9 Pages)</span>
+            <span>Site Content (8 Pages)</span>
             ${isAdminRole(role) && pendingDraftCount ? `<span class="badge" style="background:#D97706;color:#fff;" title="Drafts awaiting approval">${pendingDraftCount}</span>` : ''}
             <span>${state.editSiteExpanded ? '&#9662;' : '&#9656;'}</span>
           </button>
@@ -1784,7 +1793,6 @@
       else if (state.adminPage === 'edit-businesses') content = renderEditBusinesses();
       else if (state.adminPage === 'edit-accountability') content = renderEditAccountability();
       else if (state.adminPage === 'edit-involved') content = renderEditInvolved();
-      else if (state.adminPage === 'edit-university') content = renderEditUniversity();
       else if (state.adminPage === 'edit-contact') content = renderEditContact();
 
       return `
@@ -1863,7 +1871,7 @@
       const d = getDraft('home');
       const dis = state.auth.role === 'Viewer' ? 'disabled' : '';
       return `
-        ${renderPageEditorBar('home', 'Edit Home Page', 'Edit hero text, mission statement, pillar card summaries, and FAQ items â€” no coding required.', 'home')}
+        ${renderPageEditorBar('home', 'Edit Home Page', 'Edit hero text, mission statement, pillar card summaries, and FAQ items — no coding required.', 'home')}
         <div class="flex flex-col gap-5">
           <div class="card flex flex-col gap-3">
             <h2 class="font-display font-bold text-forest text-base">Hero Banner &amp; Mission</h2>
@@ -2082,17 +2090,7 @@
       `;
     }
 
-    // 8. UNIVERSITY BOARD EDITOR
-    function renderEditUniversity() {
-      return `
-        <div class="card">
-          <h1 class="font-display text-xl font-bold text-forest">University project board</h1>
-          <p class="text-sm text-muted mt-2">The current database schema has no university-project or capstone-opportunity table. The public page shows an empty state instead of the former sample records.</p>
-        </div>
-      `;
-    }
-
-    // 9. CONTACT & FOOTER EDITOR
+    // 8. CONTACT & FOOTER EDITOR
     function renderEditContact() {
       const d = getDraft('contact');
       const dis = state.auth.role === 'Viewer' ? 'disabled' : '';
@@ -2129,9 +2127,29 @@
     // =========================================================================
     function renderAdminCRM() {
       const f = state.crmFilters;
+      const uniqueOptions = (values) => [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b));
+      const typeOptions = uniqueOptions([
+        ...state.crmRecords.map((record) => record.inquiryType),
+        f.type === 'All' ? '' : f.type,
+      ]);
+      const statusOptions = uniqueOptions([
+        'New', 'Contacted', 'In conversation', 'Partner/Donor', 'Closed', 'In Progress', 'Qualified',
+        ...state.crmRecords.map((record) => record.status),
+        f.status === 'All' ? '' : f.status,
+      ]);
+      const pillarOptions = uniqueOptions([
+        ...state.crmRecords.flatMap((record) => record.pillars),
+        f.pillar === 'All' ? '' : f.pillar,
+      ]);
+      const ownerOptions = uniqueOptions([
+        'Unassigned',
+        ...state.crmRecords.map((record) => record.staffOwner),
+        f.owner === 'All' ? '' : f.owner,
+      ]);
       const filtered = state.crmRecords.filter((r) => {
         const q = f.search.toLowerCase();
-        const hay = `${r.id} ${r.firstName} ${r.lastName} ${r.organization} ${r.email} ${r.message} ${r.staffNotes}`.toLowerCase();
+        const contactSearch = r.additionalContacts.map((contact) => `${contact.firstName} ${contact.lastName} ${contact.email} ${contact.relation}`).join(' ');
+        const hay = `${r.id} ${r.submitterId} ${r.firstName} ${r.lastName} ${r.organization} ${r.role} ${r.university} ${r.program} ${r.email} ${r.phone} ${r.message} ${r.staffNotes} ${r.inquiryType} ${r.status} ${r.state} ${r.country} ${r.givingRange} ${r.sourcePage} ${r.pillars.join(' ')} ${r.supportTypes.join(' ')} ${contactSearch}`.toLowerCase();
         return (!q || hay.includes(q))
           && (f.type === 'All' || r.inquiryType === f.type)
           && (f.status === 'All' || r.status === f.status)
@@ -2140,8 +2158,7 @@
       });
       const overdueCount = state.crmRecords.filter((r) => r.overdue).length;
       const activePartners = state.crmRecords.filter((r) => r.status === 'Partner/Donor').length;
-      const accPct = ((state.crmAccuracy.correct / state.crmAccuracy.total) * 100).toFixed(1);
-      const canEdit = state.auth.role !== 'Viewer';
+      const canEdit = state.auth.role !== 'Viewer' && !state.crmLoading;
       const isAdmin = ['Admin', 'Boss'].includes(state.auth.role);
 
       return `
@@ -2150,12 +2167,13 @@
             <h1 class="font-display text-2xl font-bold text-forest">CRM</h1>
             <p class="text-xs text-muted">Partners, donors &amp; inquiries &middot; Click any row to expand the full 2&times;2 PostgreSQL ERD record.</p>
           </div>
+          ${state.crmError ? `<div class="card-gold text-xs" role="alert">Could not load CRM data: ${esc(state.crmError)}</div>` : ''}
 
           <div class="grid grid-4">
             <div class="card"><div class="text-xs font-bold uppercase text-muted">Total Inquiries</div><div class="font-display text-2xl font-bold text-forest mt-1">${state.crmRecords.length}</div></div>
             <div class="card" style="border-color:#FECACA;"><div class="text-xs font-bold uppercase text-coral">Overdue (&gt;5 Days)</div><div class="font-display text-2xl font-bold text-coral mt-1">${overdueCount}</div></div>
             <div class="card"><div class="text-xs font-bold uppercase text-muted">Active Partners/Donors</div><div class="font-display text-2xl font-bold text-teal mt-1">${activePartners}</div></div>
-            <div class="card"><div class="text-xs font-bold uppercase text-muted">AI Triage Accuracy</div><div class="font-display text-2xl font-bold text-forest mt-1">${accPct}% <span class="text-xs text-muted">(${state.crmAccuracy.total})</span></div></div>
+            <div class="card"><div class="text-xs font-bold uppercase text-muted">AI Triage Accuracy</div><div class="font-display text-2xl font-bold text-forest mt-1">Not measured</div></div>
           </div>
 
           <div class="card flex flex-wrap items-center justify-between gap-2" style="padding:14px;">
@@ -2163,21 +2181,22 @@
               <input class="input" style="max-width:220px;" value="${esc(f.search)}" oninput="state.crmFilters.search=this.value; render()" placeholder="Search name, org, notes..." />
               <select class="select" style="width:auto;" onchange="state.crmFilters.type=this.value; render()">
                 <option value="All" ${f.type==='All'?'selected':''}>All Types</option>
-                ${['Donor','Funder','University','Business','Volunteer/Mentor','Other'].map((t) => `<option ${f.type===t?'selected':''}>${t}</option>`).join('')}
+                ${typeOptions.map((t) => `<option ${f.type===t?'selected':''}>${esc(t)}</option>`).join('')}
               </select>
               <select class="select" style="width:auto;" onchange="state.crmFilters.status=this.value; render()">
                 <option value="All" ${f.status==='All'?'selected':''}>All Statuses</option>
-                ${['New','Contacted','In conversation','Partner/Donor','Closed'].map((s) => `<option ${f.status===s?'selected':''}>${s}</option>`).join('')}
+                ${statusOptions.map((s) => `<option ${f.status===s?'selected':''}>${esc(s)}</option>`).join('')}
               </select>
               <select class="select" style="width:auto;" onchange="state.crmFilters.pillar=this.value; render()">
                 <option value="All" ${f.pillar==='All'?'selected':''}>All Pillars</option>
-                ${['Education','Basic Human Needs','Job Creation'].map((p) => `<option ${f.pillar===p?'selected':''}>${p}</option>`).join('')}
+                ${pillarOptions.map((p) => `<option ${f.pillar===p?'selected':''}>${esc(p)}</option>`).join('')}
               </select>
               <select class="select" style="width:auto;" onchange="state.crmFilters.owner=this.value; render()">
                 <option value="All" ${f.owner==='All'?'selected':''}>All Owners</option>
-                ${state.staffList.map((o) => `<option ${f.owner===o?'selected':''}>${o}</option>`).join('')}
+                ${ownerOptions.map((o) => `<option ${f.owner===o?'selected':''}>${esc(o)}</option>`).join('')}
               </select>
             </div>
+            <button onclick="loadCrmRecords()" class="btn btn-outline btn-sm" ${state.crmLoading ? 'disabled' : ''}>${state.crmLoading ? 'Refreshing…' : 'Refresh'}</button>
             <button ${isAdmin ? 'onclick="exportCsv()"' : 'disabled title="Admin only"'} class="btn btn-outline btn-sm">Export CSV</button>
           </div>
 
@@ -2196,7 +2215,7 @@
                   </tr>
                 </thead>
                 <tbody>
-                  ${filtered.length === 0 ? `<tr><td colspan="7" class="text-center text-muted" style="padding:32px;">No matching CRM records.</td></tr>` : filtered.map((r) => {
+                  ${filtered.length === 0 ? `<tr><td colspan="7" class="text-center text-muted" style="padding:32px;">${state.crmLoading && !state.crmLoaded ? 'Loading CRM records…' : state.crmError && !state.crmLoaded ? 'CRM records could not be loaded.' : state.crmLoaded && !state.crmRecords.length ? 'No inquiries have been submitted yet.' : 'No matching CRM records.'}</td></tr>` : filtered.map((r) => {
                     const isExp = state.expandedCrmIds.includes(r.id);
                     const fullName = `${r.title && r.title !== 'None' ? r.title + ' ' : ''}${r.firstName} ${r.lastName}`;
                     return `
@@ -2213,7 +2232,7 @@
                         <td class="text-xs"><div class="font-semibold text-forest">${esc(r.email)}</div><div class="text-muted">${esc(r.phone)}</div></td>
                         <td><span class="badge badge-blue">${esc(r.inquiryType)}</span><div class="text-xs text-muted mt-1">${esc(r.pillars.join(', '))}</div></td>
                         <td>
-                          ${canEdit ? `<select class="select" style="width:auto;padding:5px 8px;font-size:12px;" onchange="setCrmStatus('${r.id}', this.value)">${['New','Contacted','In conversation','Partner/Donor','Closed'].map((s)=>`<option ${r.status===s?'selected':''}>${s}</option>`).join('')}</select>` : `<span class="badge badge-mint">${esc(r.status)}</span>`}
+                          ${canEdit ? `<select class="select" style="width:auto;padding:5px 8px;font-size:12px;" onchange="setCrmStatus('${r.id}', this.value)">${statusOptions.map((s)=>`<option ${r.status===s?'selected':''}>${esc(s)}</option>`).join('')}</select>` : `<span class="badge badge-mint">${esc(r.status)}</span>`}
                         </td>
                         <td style="max-width:260px;">
                           <div class="text-xs">${esc(r.message)}</div>
@@ -2243,14 +2262,15 @@
                 <div class="flex justify-between"><strong class="text-forest uppercase">1. Submitter &amp; Organization</strong><span class="font-mono text-muted">${esc(r.submitterId)}</span></div>
                 <div><strong>Name:</strong> ${esc(fullName)} &middot; <strong>Email:</strong> ${esc(r.email)} &middot; <strong>Phone:</strong> ${esc(r.phone)}</div>
                 <div><strong>Org:</strong> ${esc(r.organization)} ${r.role ? `(${esc(r.role)})` : ''}</div>
-                ${r.university ? `<div><strong>University:</strong> ${esc(r.university)} â€” ${esc(r.program)}</div>` : ''}
+                ${r.university ? `<div><strong>University:</strong> ${esc(r.university)} — ${esc(r.program)}</div>` : ''}
               </div>
 
               <div class="card flex flex-col gap-2 text-xs" style="padding:16px;">
                 <div class="flex justify-between"><strong class="text-forest uppercase">2. Inquiry Details</strong><span class="font-mono text-muted">${esc(r.id)}</span></div>
                 <div class="flex flex-wrap gap-1">${r.pillars.map((p)=>`<span class="badge badge-mint">${esc(p)}</span>`).join('')}${r.supportTypes.map((st)=>`<span class="badge badge-blue">${esc(st)}</span>`).join('')}</div>
                 <div><strong>Location:</strong> ${esc(r.state ? r.state + ', ' : '')}${esc(r.country)} &middot; <strong>Giving:</strong> ${esc(r.givingRange)}</div>
-                <div><strong>SourcePage:</strong> <code>${esc(r.sourcePage)}</code> &middot; <strong>Newsletter:</strong> ${r.newsletterOptIn?'Yes':'No'}</div>
+                <div><strong>Submitted:</strong> ${esc(r.submittedAt ? new Date(r.submittedAt).toLocaleString() : 'Unknown')} &middot; <strong>SourcePage:</strong> <code>${esc(r.sourcePage)}</code></div>
+                <div><strong>Newsletter:</strong> ${r.newsletterOptIn?'Yes':'No'} &middot; <strong>Contact consent:</strong> ${r.consentToBeContacted?'Yes':'No'}</div>
                 <div class="card-cream">${esc(r.message)}</div>
               </div>
 
@@ -2291,78 +2311,119 @@
       else state.expandedCrmIds.push(id);
       render();
     }
-    function setCrmStatus(id, val) {
+    async function setCrmStatus(id, val) {
       const r = state.crmRecords.find((x) => x.id === id);
-      if (r) { r.status = val; if (val !== 'New') r.overdue = false; showToast('Status updated.', 'success'); render(); }
+      if (!r) return;
+      try {
+        await requestCrmChange(`/api/admin/crm/${r.inquiryId}/status`, 'PATCH', { status: val });
+        showToast('Status updated.', 'success');
+      } catch (error) {
+        showToast(`Could not update status: ${error.message}`, 'error');
+      }
     }
-    function saveNotes(id) {
+    async function saveNotes(id) {
       const r = state.crmRecords.find((x) => x.id === id);
-      if (r) { r.staffNotes = document.getElementById('sn-' + id).value.trim(); showToast('Staff notes saved.', 'success'); }
+      if (!r) return;
+      try {
+        await requestCrmChange(`/api/admin/crm/${r.inquiryId}/notes`, 'PATCH', {
+          staffNotes: document.getElementById('sn-' + id).value,
+        });
+        showToast('Staff notes saved.', 'success');
+      } catch (error) {
+        showToast(`Could not save staff notes: ${error.message}`, 'error');
+      }
     }
-    function addExtraContact(e, id) {
+    async function addExtraContact(e, id) {
       e.preventDefault();
       const r = state.crmRecords.find((x) => x.id === id);
       if (!r) return;
-      r.additionalContacts.push({
-        firstName: document.getElementById('ec-fn-' + id).value.trim(),
-        lastName: document.getElementById('ec-ln-' + id).value.trim(),
-        email: document.getElementById('ec-em-' + id).value.trim(),
-        relation: document.getElementById('ec-rl-' + id).value.trim(),
-      });
-      showToast('Additional contact added.', 'success');
-      render();
+      try {
+        await requestCrmChange(`/api/admin/crm/${r.inquiryId}/contacts`, 'POST', {
+          firstName: document.getElementById('ec-fn-' + id).value.trim(),
+          lastName: document.getElementById('ec-ln-' + id).value.trim(),
+          email: document.getElementById('ec-em-' + id).value.trim(),
+          relation: document.getElementById('ec-rl-' + id).value.trim(),
+        });
+        showToast('Additional contact added.', 'success');
+      } catch (error) {
+        showToast(`Could not add additional contact: ${error.message}`, 'error');
+      }
     }
     function openOverrideModal(id) {
       const r = state.crmRecords.find((x) => x.id === id);
       if (!r) return;
       openModal(`
-        <div class="modal-header"><h3 class="font-display font-bold">Override AI Triage â€” ${esc(r.id)}</h3><button onclick="closeModal()" style="background:none;border:none;color:#fff;font-size:20px;">&times;</button></div>
+        <div class="modal-header"><h3 class="font-display font-bold">Override AI Triage — ${esc(r.id)}</h3><button onclick="closeModal()" style="background:none;border:none;color:#fff;font-size:20px;">&times;</button></div>
         <form onsubmit="saveOverride(event,'${r.id}')" class="modal-body flex flex-col gap-3">
-          <div><label class="field-label">Override Type</label><select id="ov-t" class="select"><option>Value Adjusted</option><option>Owner Reassigned</option><option>Spam Flag Changed</option></select></div>
-          <div><label class="field-label">AI Triage Value</label><input id="ov-v" class="input" value="${esc(r.aiTriageValue)}" /></div>
+          <div><label class="field-label">Override Type</label><select id="ov-t" class="select" onchange="updateCrmOverrideFields()"><option>Value Adjusted</option><option>Owner Reassigned</option><option>Spam Flag Changed</option></select></div>
+          <div id="ov-value-field"><label class="field-label">AI Triage Value</label><input id="ov-v" class="input" value="${esc(r.aiTriageValue === 'Not triaged' ? '' : r.aiTriageValue)}" /></div>
+          <div id="ov-owner-field" style="display:none;"><label class="field-label">Assigned Owner</label><select id="ov-owner" class="select"><option value="">Unassigned</option>${state.crmStaffOptions.map((staff) => `<option value="${staff.staffId}" ${r.staffOwnerId === staff.staffId ? 'selected' : ''}>${esc(staff.name)}</option>`).join('')}</select></div>
+          <div id="ov-spam-field" style="display:none;"><label class="field-label">Spam Flag</label><input id="ov-spam" class="input" value="${esc(r.aiSpamFlag === 'Not checked' ? '' : r.aiSpamFlag)}" /></div>
           <div class="flex justify-end gap-2 mt-2"><button type="button" onclick="closeModal()" class="btn btn-outline btn-sm">Cancel</button><button type="submit" class="btn btn-primary btn-sm">Log Override</button></div>
         </form>
       `);
     }
-    function saveOverride(e, id) {
+    function updateCrmOverrideFields() {
+      const overrideType = document.getElementById('ov-t').value;
+      document.getElementById('ov-value-field').style.display = overrideType === 'Value Adjusted' ? '' : 'none';
+      document.getElementById('ov-owner-field').style.display = overrideType === 'Owner Reassigned' ? '' : 'none';
+      document.getElementById('ov-spam-field').style.display = overrideType === 'Spam Flag Changed' ? '' : 'none';
+    }
+    async function saveOverride(e, id) {
       e.preventDefault();
       const r = state.crmRecords.find((x) => x.id === id);
-      if (r) {
-        r.aiOverrideType = document.getElementById('ov-t').value;
-        r.aiTriageValue = document.getElementById('ov-v').value.trim();
-        r.aiOverrideLog.push(`${nowStamp()} â€” ${state.auth.name} overrode (${r.aiOverrideType})`);
-        state.crmAccuracy.total += 1;
+      if (!r) return;
+      const overrideType = document.getElementById('ov-t').value;
+      const payload = { overrideType };
+      if (overrideType === 'Value Adjusted') payload.aiTriageValue = document.getElementById('ov-v').value.trim();
+      if (overrideType === 'Owner Reassigned') {
+        const selectedOwner = document.getElementById('ov-owner').value;
+        payload.staffId = selectedOwner ? Number(selectedOwner) : null;
       }
-      closeModal();
-      showToast('AI triage override logged.', 'info');
-      render();
+      if (overrideType === 'Spam Flag Changed') payload.spamFlag = document.getElementById('ov-spam').value.trim();
+      try {
+        await requestCrmChange(`/api/admin/crm/${r.inquiryId}/triage`, 'PATCH', payload);
+        closeModal();
+        showToast('AI triage override saved.', 'success');
+      } catch (error) {
+        showToast(`Could not save triage override: ${error.message}`, 'error');
+      }
     }
     function openAiReply(id) {
       const r = state.crmRecords.find((x) => x.id === id);
       if (!r) return;
-      const canEdit = state.auth.role !== 'Viewer';
+      const canEdit = state.auth.role !== 'Viewer' && !state.crmLoading;
       const draft = `Dear ${r.firstName} ${r.lastName},\n\nThank you for reaching out to Solomon Rise & Care Association regarding ${r.pillars.join(' & ')}. We would love to connect this week to share our verified field results and next steps.\n\nWarm regards,\n${state.auth.name}\nSolomon Rise & Care Association`;
       openModal(`
-        <div class="modal-header"><h3 class="font-display font-bold">&#10024; AI Draft Reply â€” ${esc(r.firstName)} ${esc(r.lastName)}</h3><button onclick="closeModal()" style="background:none;border:none;color:#fff;font-size:20px;">&times;</button></div>
+        <div class="modal-header"><h3 class="font-display font-bold">&#10024; AI Draft Reply — ${esc(r.firstName)} ${esc(r.lastName)}</h3><button onclick="closeModal()" style="background:none;border:none;color:#fff;font-size:20px;">&times;</button></div>
         <div class="modal-body flex flex-col gap-3">
-          <div class="badge badge-gold" style="align-self:flex-start;">Human review required â€” nothing is sent automatically</div>
+          <div class="badge badge-gold" style="align-self:flex-start;">Human review required — nothing is sent automatically</div>
           <textarea rows="7" ${canEdit?'':'disabled'} class="textarea">${esc(draft)}</textarea>
-          ${canEdit ? `<label class="flex items-center gap-2 text-xs font-bold text-forest"><input id="rep-ok" type="checkbox" /> I have reviewed and approve sending this reply to ${esc(r.email)}.</label>` : ''}
-          <div class="flex justify-end gap-2"><button onclick="closeModal()" class="btn btn-outline btn-sm">Cancel</button>${canEdit ? `<button onclick="sendAiReply('${r.id}')" class="btn btn-primary btn-sm">Send &amp; Mark Contacted</button>` : ''}</div>
+          ${canEdit ? `<label class="flex items-center gap-2 text-xs font-bold text-forest"><input id="rep-ok" type="checkbox" /> I reviewed this draft and will contact ${esc(r.email)} through our approved email channel.</label>` : ''}
+          <div class="flex justify-end gap-2"><button onclick="closeModal()" class="btn btn-outline btn-sm">Cancel</button>${canEdit ? `<button onclick="markCrmContacted('${r.id}')" class="btn btn-primary btn-sm">Mark Contacted</button>` : ''}</div>
         </div>
       `);
     }
-    function sendAiReply(id) {
+    async function markCrmContacted(id) {
       if (!document.getElementById('rep-ok')?.checked) { showToast('Check the human-review box first.', 'error'); return; }
       const r = state.crmRecords.find((x) => x.id === id);
-      if (r) { r.status = r.status === 'New' ? 'Contacted' : r.status; r.overdue = false; r.lastResponseAt = nowStamp(); }
-      closeModal();
-      showToast('Reply sent & logged!', 'success');
-      render();
+      if (!r) return;
+      try {
+        await requestCrmChange(`/api/admin/crm/${r.inquiryId}/mark-contacted`, 'POST', {});
+        closeModal();
+        showToast('Inquiry marked contacted. No email was sent by this site.', 'success');
+      } catch (error) {
+        showToast(`Could not update inquiry: ${error.message}`, 'error');
+      }
     }
     function exportCsv() {
       const rows = [['InquiryID','SubmitterID','Name','Org','Email','Type','Pillars','Status','Owner'], ...state.crmRecords.map((r) => [r.id, r.submitterId, `${r.firstName} ${r.lastName}`, r.organization, r.email, r.inquiryType, r.pillars.join('; '), r.status, r.staffOwner])];
-      const blob = new Blob([rows.map((row) => row.map((v) => `"${String(v||'').replace(/"/g,'""')}"`).join(',')).join('\n')], { type: 'text/csv' });
+      const escapeCsvValue = (value) => {
+        const text = String(value == null ? '' : value);
+        const safeText = /^[\t\r\n ]*[=+\-@]/.test(text) ? `'${text}` : text;
+        return `"${safeText.replace(/"/g, '""')}"`;
+      };
+      const blob = new Blob([rows.map((row) => row.map(escapeCsvValue).join(',')).join('\n')], { type: 'text/csv' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'srca-crm.csv'; a.click();
       showToast('CRM exported to srca-crm.csv', 'success');
     }
@@ -2617,7 +2678,7 @@
           <div class="card flex flex-col gap-4">
             <div class="flex flex-wrap gap-2">${approved.map((f) => `<button onclick="showToast('${esc(f.id)}: ${esc(f.project)} (${esc(f.date)})','info')" class="btn btn-mint btn-sm">[Source: ${esc(f.id)}]</button>`).join('')}</div>
             <textarea rows="8" ${canEdit?'':'disabled'} class="textarea" oninput="state.aiDonorDraft=this.value">${esc(state.aiDonorDraft)}</textarea>
-            <label class="flex items-center gap-2 text-xs font-bold text-forest"><input type="checkbox" ${state.aiDonorSignedOff?'checked':''} ${canEdit?'':'disabled'} onchange="state.aiDonorSignedOff=this.checked; render()" /> Human review complete â€” I verify all cited figures and approve this update.</label>
+            <label class="flex items-center gap-2 text-xs font-bold text-forest"><input type="checkbox" ${state.aiDonorSignedOff?'checked':''} ${canEdit?'':'disabled'} onchange="state.aiDonorSignedOff=this.checked; render()" /> Human review complete — I verify all cited figures and approve this update.</label>
             <div><button ${canEdit && state.aiDonorSignedOff ? '' : 'disabled'} onclick="showToast('Donor update approved & ready to send!','success')" class="btn btn-primary btn-sm">Approve &amp; Export Newsletter</button></div>
           </div>
         </div>
@@ -2743,6 +2804,7 @@
       }
       render();
       if (state.mode === 'admin' && state.adminPage === 'staff' && state.auth.role === 'Boss') loadStaffUsers();
+      if (state.mode === 'admin' && state.adminPage === 'crm') loadCrmRecords();
     }
     window.addEventListener('popstate', restoreRouteFromUrl);
     document.addEventListener('DOMContentLoaded', initializeApp);

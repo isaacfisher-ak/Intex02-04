@@ -22,7 +22,7 @@
         },
         {
           "q": "Why are some pages empty?",
-          "a": "Some information, such as business profiles and university opportunities, is not represented in the current database schema."
+          "a": "Some information, such as individual business profiles, is not represented in the current database schema."
         }
       ]
     },
@@ -43,7 +43,7 @@
         {
           "name": "Sarah Jenkins",
           "role": "US Donor & Partner Relations",
-          "bio": "Coordinates institutional funders, university capstone teams, and annual reporting."
+          "bio": "Coordinates institutional funders, university partnerships, and annual reporting."
         },
         {
           "name": "Mary Kolo",
@@ -150,40 +150,14 @@
         {
           "type": "University",
           "title": "Universities",
-          "description": "Sponsor student capstone teams to solve real engineering & literacy challenges.",
-          "buttonLabel": "Propose University Project"
+          "description": "Explore education and community partnerships with SRCA.",
+          "buttonLabel": "Start University Inquiry"
         },
         {
           "type": "Business",
           "title": "Businesses & NGOs",
           "description": "Partner with mentorship, equipment, or co-funded community initiatives.",
           "buttonLabel": "Partner as a Business"
-        }
-      ]
-    },
-    "university": {
-      "intro": "Open real-world problems for university student teams. Approved teams receive milestone-based funding with progress reports at each stage.",
-      "projects": [
-        {
-          "id": "UC-1",
-          "title": "Low-Cost Solar Water Pump Telemetry",
-          "pillar": "Basic Human Needs",
-          "funding": "$3,500",
-          "milestones": "3 milestones (Prototype, Field Test, Handoff)"
-        },
-        {
-          "id": "UC-2",
-          "title": "Offline Pijin & English Literacy App",
-          "pillar": "Education",
-          "funding": "$2,800",
-          "milestones": "3 milestones (UX, Offline Sync, Pilot)"
-        },
-        {
-          "id": "UC-3",
-          "title": "Small Business Cashflow Ledger (SMS)",
-          "pillar": "Job Creation",
-          "funding": "$2,200",
-          "milestones": "2 milestones (MVP, Honiara Training)"
         }
       ]
     },
@@ -232,10 +206,10 @@
           "faqs": [
             {
               "q": "How are headline impact numbers calculated?",
-              "a": "Every counter on this page is calculated automatically from approved field entries recorded by SRCA staff in the Solomon Islands â€” never typed in manually."
+              "a": "Every counter on this page is calculated automatically from approved field entries recorded by SRCA staff in the Solomon Islands — never typed in manually."
             },
             {
-              "q": "How does SRCAâ€™s job-creation model work?",
+              "q": "How does SRCA’s job-creation model work?",
               "a": "We start small local businesses and hire community members first, teaching job and management skills before transitioning to independent ownership."
             },
             {
@@ -291,7 +265,7 @@
         "by": "Jordan Davis",
         "note": "Published update to involved",
         "data": {
-          "intro": "Choose a partnership path below to pre-fill the inquiry form. Every submission routes directly into SRCAâ€™s CRM for rapid follow-up.",
+          "intro": "Choose a partnership path below to pre-fill the inquiry form. Every submission routes directly into SRCA’s CRM for rapid follow-up.",
           "pathways": [
             {
               "type": "Donor",
@@ -405,7 +379,7 @@
               "theme": "shelter",
               "status": "In review",
               "consent": "Pending",
-              "consentDate": "â€”",
+              "consentDate": "—",
               "childGuardian": true,
               "guardianName": "Awaiting guardian signature"
             }
