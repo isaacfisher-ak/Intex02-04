@@ -18,6 +18,7 @@ const {
 const { CognitoJwtVerifier } = require('aws-jwt-verify');
 const db = require('./db');
 const siteContentStore = require('./site-content-store');
+const bedrockService = require('./bedrock-service');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -729,7 +730,46 @@ app.post('/api/public/inquiries', asyncRoute(async (req, res) => {
     return { inquiryId, submitterId };
   });
 
-  res.status(201).json(created);
+  let aiTriageStatus = 'disabled';
+  if (bedrockService.isEnabled()) {
+    aiTriageStatus = 'failed';
+    try {
+      const staffRows = await db('staff').select('staff_first', 'staff_last', 'staff_role');
+      const ownerOptions = [...new Set(staffRows
+        .filter((staff) => normalizeStaffRole(staff.staff_role) && normalizeStaffRole(staff.staff_role) !== 'Field Officer')
+        .map((staff) => [staff.staff_first, staff.staff_last].filter(Boolean).join(' ').trim())
+        .filter(Boolean))];
+      const triage = await bedrockService.triageInquiry({
+        inquiryType,
+        organization,
+        role,
+        university,
+        program,
+        country,
+        state,
+        givingRange,
+        message,
+        pillars,
+        supportTypes,
+      }, ownerOptions);
+      await db('inquiry_info')
+        .where('inquiry_id', created.inquiryId)
+        .update({
+          ai_triage_value: triage.priority,
+          ai_spam_flag: triage.spamFlag,
+          ai_suggested_owner: triage.suggestedOwner,
+        });
+      aiTriageStatus = 'completed';
+    } catch (error) {
+      const errorName = error instanceof Error ? error.name : 'Unknown error';
+      const details = error instanceof Error ? error.message : String(error);
+      const requestId = error && typeof error === 'object' ? error.$metadata?.requestId : null;
+      const requestSuffix = requestId ? ` (requestId=${requestId})` : '';
+      console.error(`Bedrock inquiry triage failed for inquiry ${created.inquiryId}: ${errorName}: ${details}${requestSuffix}`);
+    }
+  }
+
+  res.status(201).json({ ...created, aiTriageStatus });
 }));
 
 async function loadAdminCrmData() {
@@ -1003,6 +1043,63 @@ app.post('/api/admin/crm/:inquiryId/mark-contacted', requireStaff, requireStaffR
       last_staff_response_timestamp: new Date(),
     });
   res.json({ inquiryId });
+}));
+
+app.post('/api/admin/crm/:inquiryId/draft-reply', requireStaff, requireStaffRole(['Admin', 'Editor', 'Viewer', 'Boss']), asyncRoute(async (req, res) => {
+  if (!bedrockService.isEnabled()) {
+    return res.status(503).json({ error: 'AI reply drafting is not enabled. Configure Amazon Bedrock first.' });
+  }
+  const inquiryId = positiveId(req.params.inquiryId, 'Inquiry ID');
+  const inquiry = await db('inquiry_info as i')
+    .join('submitters as s', 's.submitter_id', 'i.submitter_id')
+    .select(
+      'i.inquiry_id',
+      'i.submitter_id',
+      'i.inquiry_type',
+      'i.inquiry_message',
+      'i.country',
+      'i.state',
+      'i.giving_range',
+      's.submitter_first_name'
+    )
+    .where('i.inquiry_id', inquiryId)
+    .first();
+  if (!inquiry) throw errorWithStatus('Inquiry not found.', 404);
+
+  const [organizations, pillarRows, supportRows] = await Promise.all([
+    db('submitter_organization')
+      .where('submitter_id', inquiry.submitter_id)
+      .select('organization', 'role', 'university', 'program'),
+    db('inquiry_pillar as ip')
+      .join('pillars as p', 'p.pillar_id', 'ip.pillar_id')
+      .where('ip.inquiry_id', inquiryId)
+      .select('p.pillar_name'),
+    db('inquiry_support as ins')
+      .join('support_types as st', 'st.support_type_id', 'ins.support_type_id')
+      .where('ins.inquiry_id', inquiryId)
+      .select('st.support_type_name'),
+  ]);
+  const organizationDetails = organizations.map((item) =>
+    [item.organization, item.role, item.university, item.program].filter(Boolean).join(' - ')
+  );
+
+  try {
+    const draft = await bedrockService.draftInquiryReply({
+      firstName: inquiry.submitter_first_name,
+      inquiryType: inquiry.inquiry_type,
+      organizations: organizationDetails,
+      country: inquiry.country,
+      state: inquiry.state,
+      givingRange: inquiry.giving_range,
+      pillars: pillarRows.map((row) => row.pillar_name),
+      supportTypes: supportRows.map((row) => row.support_type_name),
+      message: inquiry.inquiry_message,
+    });
+    res.json({ draft });
+  } catch (error) {
+    console.error(`Bedrock CRM reply draft failed for inquiry ${inquiryId}:`, error.name);
+    res.status(503).json({ error: 'Amazon Bedrock could not generate a reply draft. Please try again later.' });
+  }
 }));
 
 async function loadAccountabilityData() {

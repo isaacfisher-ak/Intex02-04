@@ -15,14 +15,21 @@ unchanged as a reference template.
    sign-in and MFA use Cognito user-pool authentication APIs and do not require
    AWS IAM credentials.
 
-   AWS credentials are only needed for Boss staff-management features. For
-   local development of those features, install AWS CLI v2 if needed, configure
-   the profile named by `AWS_PROFILE` with
+   AWS credentials are needed for Boss staff-management features. For local
+   development, install AWS CLI v2 if needed, configure the profile named by
+   `AWS_PROFILE` with
    `aws configure sso --profile <profile-name>`, then run
    `aws sso login --profile <profile-name>` before starting the app. You can
    verify credentials with
    `aws sts get-caller-identity --profile <profile-name>`. Merely setting
    `AWS_PROFILE` does not create a profile or credentials.
+
+   Bedrock uses an Amazon Bedrock API key, not the AWS profile. Create a key in
+   the Bedrock console's **API keys** section and set it as
+   `AWS_BEARER_TOKEN_BEDROCK` in your local `.env` or hosting environment. Keep
+   the key secret and never commit it. Short-term keys expire with the session
+   (up to 12 hours); long-term keys are for exploration and should be rotated
+   before expiration.
 
    On Elastic Beanstalk, do not set `AWS_PROFILE` or deploy the local `.env`.
    Set the app's Cognito, database, and session variables in the environment's
@@ -31,6 +38,8 @@ unchanged as a reference template.
    its EB service role). That role needs `ListUsers`, `AdminGetUser`,
    `AdminCreateUser`, `AdminDeleteUser`, `AdminUpdateUserAttributes`,
    `AdminDisableUser`, and `AdminEnableUser`.
+   The Bedrock API key's IAM principal must be allowed to use the selected
+   model and `bedrock:CallWithBearerToken`.
 3. Start the server with `npm start`.
 4. Open `http://localhost:3000`.
 
@@ -88,7 +97,14 @@ inquiries and related submitter, organization, pillar, support, and contact data
 from PostgreSQL. CRM status, owner, notes, additional contacts, and triage
 overrides are saved there as well. The AI reply feature drafts text but does
 not send email; marking an inquiry contacted only updates its status and
-response timestamp.
+response timestamp. Amazon Bedrock triage and reply drafting are disabled until
+`BEDROCK_ENABLED=true`, `BEDROCK_REGION`, `BEDROCK_MODEL_ID`, and
+`AWS_BEARER_TOKEN_BEDROCK` are configured. Enable model access in that AWS
+region and set a model ID that supports the Bedrock Converse API. Triage sends
+inquiry details and eligible staff names to Bedrock; reply drafting sends
+inquiry details and submitter first name. Neither flow sends submitter email
+or phone. Review privacy disclosures and set AWS Budgets before enabling
+public inquiry triage.
 
 Projects on the public Home, Our Work, Impact Map, and Businesses pages come
 from `Projects`, `Pillars`, and the latest `Project_Entries` row. The Businesses
