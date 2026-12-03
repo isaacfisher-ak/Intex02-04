@@ -74,7 +74,7 @@
     .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .grid-map { grid-template-columns: 7fr 5fr; }
-    .impact-map { position: relative; width: 100%; height: 440px; overflow: hidden; border-radius: 10px; background: #E5E7EB; }
+    .impact-map { position: relative; z-index: 0; width: 100%; height: 440px; overflow: hidden; border-radius: 10px; background: #E5E7EB; }
     .impact-map-key { display: flex; flex-wrap: wrap; gap: 8px 16px; }
     .impact-map-key-item { display: inline-flex; align-items: center; gap: 7px; color: var(--slate); font-size: 12px; }
     .impact-map-key-dot { width: 14px; height: 14px; flex-shrink: 0; border: 2px solid var(--white); border-radius: 50%; box-shadow: 0 0 0 1px var(--sage); }
