@@ -40,7 +40,7 @@ app.use(session({
   cookie: { httpOnly: true, secure: isProduction, sameSite: 'lax', maxAge: 8 * 60 * 60 * 1000 },
 }));
 app.use('/vendor/leaflet', express.static(path.join(__dirname, 'node_modules', 'leaflet', 'dist')));
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '12mb' }));
 
 const contactFormRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -589,8 +589,8 @@ app.use((req, res, next) => {
   next();
 });
 const fieldRouter = require('./routes/field');
-app.use('/field', fieldRouter(requireStaff));
-app.use('/field', requireStaff, express.static(path.join(__dirname, 'public', 'field')));
+app.use('/field', express.static(path.join(__dirname, 'public', 'field')));
+app.use('/field', fieldRouter());
 app.use(express.static(path.join(__dirname, 'public')));
 app.get('/health', (req, res) => res.status(200).json({ status: 'ok' }));
 app.get('/health/db', async (req, res) => {

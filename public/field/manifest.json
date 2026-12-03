@@ -1,7 +1,17 @@
 {
   "name": "SRCA Field App",
   "short_name": "SRCA Field",
-  "start_url": "/field",
+  "start_url": "/field/",
   "scope": "/field/",
-  "display": "standalone"
+  "display": "standalone",
+  "background_color": "#f5f6ef",
+  "theme_color": "#07392f",
+  "icons": [
+    {
+      "src": "/field/icons/srca-logo.png",
+      "sizes": "any",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
 }
