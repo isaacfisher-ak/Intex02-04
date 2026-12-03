@@ -723,6 +723,279 @@ app.post('/api/public/inquiries', asyncRoute(async (req, res) => {
   res.status(201).json(created);
 }));
 
+async function loadAdminCrmData() {
+  const [inquiryResult, staffRows] = await Promise.all([
+    db.raw(`
+      SELECT
+        i.inquiry_id,
+        i.submitter_id,
+        COUNT(*) OVER (PARTITION BY i.submitter_id) AS submitter_inquiry_count,
+        i.inquiry_submitted_timestamp,
+        i.source_page,
+        i.inquiry_type,
+        i.state,
+        i.country,
+        i.giving_range,
+        i.inquiry_message,
+        i.newsletter_opt_in,
+        i.consent_to_be_contacted,
+        i.crm_record_status,
+        i.staff_id,
+        NULLIF(BTRIM(CONCAT_WS(' ', owner.staff_first, owner.staff_last)), '') AS staff_owner,
+        i.crm_staff_notes,
+        i.last_staff_response_timestamp,
+        i.ai_triage_value,
+        i.ai_spam_flag,
+        i.ai_suggested_owner,
+        i.ai_override_type,
+        i.ai_staff_override_log,
+        submitter.title,
+        submitter.submitter_first_name,
+        submitter.submitter_last_name,
+        submitter.submitter_email,
+        submitter.submitter_phone,
+        COALESCE(organization_data.organizations, '[]'::json) AS organizations,
+        COALESCE(contact_data.contacts, '[]'::json) AS additional_contacts,
+        COALESCE(pillar_data.pillars, '[]'::json) AS pillars,
+        COALESCE(support_data.support_types, '[]'::json) AS support_types
+      FROM inquiry_info AS i
+      JOIN submitters AS submitter ON submitter.submitter_id = i.submitter_id
+      LEFT JOIN staff AS owner ON owner.staff_id = i.staff_id
+      LEFT JOIN LATERAL (
+        SELECT json_agg(json_build_object(
+          'organization', so.organization,
+          'role', so.role,
+          'university', so.university,
+          'program', so.program
+        ) ORDER BY so.organization) AS organizations
+        FROM submitter_organization AS so
+        WHERE so.submitter_id = i.submitter_id
+      ) AS organization_data ON TRUE
+      LEFT JOIN LATERAL (
+        SELECT json_agg(json_build_object(
+          'firstName', ac.additional_contact_first,
+          'lastName', ac.additional_contact_last,
+          'email', ac.additional_contact_email,
+          'relation', ac.additional_contact_relation
+        ) ORDER BY ac.additional_contact_last, ac.additional_contact_first, ac.additional_contact_email) AS contacts
+        FROM additional_contacts AS ac
+        WHERE ac.inquiry_id = i.inquiry_id
+      ) AS contact_data ON TRUE
+      LEFT JOIN LATERAL (
+        SELECT json_agg(p.pillar_name ORDER BY p.pillar_name) AS pillars
+        FROM inquiry_pillar AS ip
+        JOIN pillars AS p ON p.pillar_id = ip.pillar_id
+        WHERE ip.inquiry_id = i.inquiry_id
+      ) AS pillar_data ON TRUE
+      LEFT JOIN LATERAL (
+        SELECT json_agg(st.support_type_name ORDER BY st.support_type_name) AS support_types
+        FROM inquiry_support AS ins
+        JOIN support_types AS st ON st.support_type_id = ins.support_type_id
+        WHERE ins.inquiry_id = i.inquiry_id
+      ) AS support_data ON TRUE
+      ORDER BY i.inquiry_submitted_timestamp DESC, i.inquiry_id DESC
+    `),
+    db('staff')
+      .select('staff_id', 'staff_first', 'staff_last', 'staff_role')
+      .orderBy([{ column: 'staff_last' }, { column: 'staff_first' }]),
+  ]);
+
+  const records = inquiryResult.rows.map((row) => {
+    const organizations = Array.isArray(row.organizations) ? row.organizations : [];
+    const contacts = Array.isArray(row.additional_contacts) ? row.additional_contacts : [];
+    const submittedAt = row.inquiry_submitted_timestamp
+      ? new Date(row.inquiry_submitted_timestamp).toISOString()
+      : null;
+    const lastResponseAt = row.last_staff_response_timestamp
+      ? new Date(row.last_staff_response_timestamp).toISOString()
+      : null;
+    const status = row.crm_record_status || 'New';
+    const overdue = status === 'New' && !lastResponseAt && submittedAt !== null &&
+      Date.parse(submittedAt) < Date.now() - (5 * 24 * 60 * 60 * 1000);
+
+    return {
+      id: `INQ-${row.inquiry_id}`,
+      inquiryId: Number(row.inquiry_id),
+      submitterId: `SUB-${row.submitter_id}`,
+      repeatSubmitter: Number(row.submitter_inquiry_count) > 1,
+      title: row.title || '',
+      firstName: row.submitter_first_name,
+      lastName: row.submitter_last_name,
+      email: row.submitter_email,
+      phone: row.submitter_phone || '',
+      organization: organizations.map((item) => item.organization).filter(Boolean).join(', ') || 'Individual',
+      role: organizations.map((item) => item.role).filter(Boolean).join(', '),
+      university: organizations.map((item) => item.university).filter(Boolean).join(', '),
+      program: organizations.map((item) => item.program).filter(Boolean).join(', '),
+      inquiryType: row.inquiry_type || 'Unspecified',
+      pillars: Array.isArray(row.pillars) ? row.pillars : [],
+      supportTypes: Array.isArray(row.support_types) ? row.support_types : [],
+      givingRange: row.giving_range ? String(row.giving_range).replace(/\u00e2\u20ac\u201c/g, '-') : 'N/A',
+      country: row.country || '',
+      state: row.state || '',
+      sourcePage: row.source_page || '',
+      submittedAt,
+      newsletterOptIn: row.newsletter_opt_in === true,
+      consentToBeContacted: row.consent_to_be_contacted === true,
+      message: row.inquiry_message || '',
+      status,
+      overdue,
+      staffOwnerId: row.staff_id === null ? null : Number(row.staff_id),
+      staffOwner: row.staff_owner || 'Unassigned',
+      lastResponseAt,
+      staffNotes: row.crm_staff_notes || '',
+      aiTriageValue: row.ai_triage_value || 'Not triaged',
+      aiSpamFlag: row.ai_spam_flag || 'Not checked',
+      aiSuggestedOwner: row.ai_suggested_owner || 'Unassigned',
+      aiOverrideType: row.ai_override_type || 'None',
+      aiOverrideLog: row.ai_staff_override_log
+        ? String(row.ai_staff_override_log).split(/\r?\n/).filter(Boolean)
+        : [],
+      additionalContacts: contacts,
+    };
+  });
+  const staffOptions = staffRows
+    .filter((row) => normalizeStaffRole(row.staff_role) && normalizeStaffRole(row.staff_role) !== 'Field Officer')
+    .map((row) => ({
+      staffId: Number(row.staff_id),
+      name: [row.staff_first, row.staff_last].filter(Boolean).join(' ').trim(),
+    }))
+    .filter((row) => row.name);
+
+  return { records, staffOptions };
+}
+
+app.get('/api/admin/crm', requireStaff, requireStaffRole(['Admin', 'Editor', 'Viewer', 'Boss']), asyncRoute(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  res.json(await loadAdminCrmData());
+}));
+
+app.patch('/api/admin/crm/:inquiryId/status', requireStaff, requireStaffRole(['Admin', 'Editor', 'Boss']), asyncRoute(async (req, res) => {
+  const inquiryId = positiveId(req.params.inquiryId, 'Inquiry ID');
+  const status = nullableRequestText(req.body && req.body.status, 'CRM status', 100, false);
+  if (!status) throw errorWithStatus('CRM status is required.', 400);
+  const [updated] = await db('inquiry_info')
+    .where('inquiry_id', inquiryId)
+    .update({ crm_record_status: status })
+    .returning('inquiry_id');
+  if (!updated) throw errorWithStatus('Inquiry not found.', 404);
+  res.json({ inquiryId });
+}));
+
+app.patch('/api/admin/crm/:inquiryId/notes', requireStaff, requireStaffRole(['Admin', 'Editor', 'Boss']), asyncRoute(async (req, res) => {
+  const inquiryId = positiveId(req.params.inquiryId, 'Inquiry ID');
+  if (!isContentObject(req.body)) throw errorWithStatus('Staff notes must be provided.', 400);
+  const notes = nullableRequestText(req.body.staffNotes, 'Staff notes', 10000, true);
+  const [updated] = await db('inquiry_info')
+    .where('inquiry_id', inquiryId)
+    .update({ crm_staff_notes: notes })
+    .returning('inquiry_id');
+  if (!updated) throw errorWithStatus('Inquiry not found.', 404);
+  res.json({ inquiryId });
+}));
+
+app.post('/api/admin/crm/:inquiryId/contacts', requireStaff, requireStaffRole(['Admin', 'Editor', 'Boss']), asyncRoute(async (req, res) => {
+  const inquiryId = positiveId(req.params.inquiryId, 'Inquiry ID');
+  if (!isContentObject(req.body)) throw errorWithStatus('Contact data must be provided.', 400);
+  const requiredText = (value, fieldName, maxLength) => {
+    const text = nullableRequestText(value, fieldName, maxLength, false);
+    if (!text) throw errorWithStatus(`${fieldName} is required.`, 400);
+    return text;
+  };
+  const firstName = requiredText(req.body.firstName, 'First name', 100);
+  const lastName = requiredText(req.body.lastName, 'Last name', 100);
+  const email = requiredText(req.body.email, 'Email', 254).toLowerCase();
+  const relation = requiredText(req.body.relation, 'Relation', 200);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw errorWithStatus('Enter a valid contact email address.', 400);
+  }
+  const inquiry = await db('inquiry_info').where('inquiry_id', inquiryId).first('inquiry_id');
+  if (!inquiry) throw errorWithStatus('Inquiry not found.', 404);
+  const [created] = await db('additional_contacts')
+    .insert({
+      inquiry_id: inquiryId,
+      additional_contact_email: email,
+      additional_contact_first: firstName,
+      additional_contact_last: lastName,
+      additional_contact_relation: relation,
+    })
+    .onConflict(['inquiry_id', 'additional_contact_email'])
+    .ignore()
+    .returning('additional_contact_email');
+  if (!created) throw errorWithStatus('That email is already an additional contact for this inquiry.', 409);
+  res.status(201).json({ inquiryId });
+}));
+
+app.patch('/api/admin/crm/:inquiryId/triage', requireStaff, requireStaffRole(['Admin', 'Editor', 'Boss']), asyncRoute(async (req, res) => {
+  const inquiryId = positiveId(req.params.inquiryId, 'Inquiry ID');
+  if (!isContentObject(req.body)) throw errorWithStatus('Triage override data must be provided.', 400);
+  const overrideType = nullableRequestText(req.body.overrideType, 'Override type', 100, false);
+  const validOverrideTypes = ['Value Adjusted', 'Owner Reassigned', 'Spam Flag Changed'];
+  if (!validOverrideTypes.includes(overrideType)) throw errorWithStatus('Select a valid triage override type.', 400);
+  const triageValue = overrideType === 'Value Adjusted'
+    ? nullableRequestText(req.body.aiTriageValue, 'AI triage value', 200, false)
+    : null;
+  if (overrideType === 'Value Adjusted' && !triageValue) throw errorWithStatus('AI triage value is required.', 400);
+  const staffId = overrideType === 'Owner Reassigned'
+    ? req.body.staffId === null ? null : positiveId(req.body.staffId, 'Staff ID')
+    : null;
+  const spamFlag = overrideType === 'Spam Flag Changed'
+    ? nullableRequestText(req.body.spamFlag, 'Spam flag', 100, false)
+    : null;
+  if (overrideType === 'Spam Flag Changed' && !spamFlag) throw errorWithStatus('Spam flag is required.', 400);
+
+  await db.transaction(async (trx) => {
+    const record = await trx('inquiry_info')
+      .where('inquiry_id', inquiryId)
+      .forUpdate()
+      .first('inquiry_id', 'ai_staff_override_log');
+    if (!record) throw errorWithStatus('Inquiry not found.', 404);
+
+    const updates = {
+      ai_override_type: overrideType,
+      ai_staff_override_log: [
+        record.ai_staff_override_log,
+        `${new Date().toISOString()} - ${req.session.staff.name || req.session.staff.email} applied ${overrideType}`,
+      ].filter(Boolean).join('\n'),
+    };
+    if (overrideType === 'Value Adjusted') {
+      updates.ai_triage_value = triageValue;
+    } else if (overrideType === 'Owner Reassigned') {
+      let owner = null;
+      if (staffId !== null) {
+        owner = await trx('staff').where('staff_id', staffId).first('staff_id', 'staff_first', 'staff_last', 'staff_role');
+        if (!owner || !normalizeStaffRole(owner.staff_role) || normalizeStaffRole(owner.staff_role) === 'Field Officer') {
+          throw errorWithStatus('Choose an active website staff member as the owner.', 400);
+        }
+      }
+      updates.staff_id = staffId;
+      updates.ai_suggested_owner = owner
+        ? [owner.staff_first, owner.staff_last].filter(Boolean).join(' ').trim()
+        : 'Unassigned';
+    } else {
+      updates.ai_spam_flag = spamFlag;
+    }
+
+    await trx('inquiry_info').where('inquiry_id', inquiryId).update(updates);
+  });
+  res.json({ inquiryId });
+}));
+
+app.post('/api/admin/crm/:inquiryId/mark-contacted', requireStaff, requireStaffRole(['Admin', 'Editor', 'Boss']), asyncRoute(async (req, res) => {
+  const inquiryId = positiveId(req.params.inquiryId, 'Inquiry ID');
+  const inquiry = await db('inquiry_info')
+    .where('inquiry_id', inquiryId)
+    .first('inquiry_id', 'crm_record_status');
+  if (!inquiry) throw errorWithStatus('Inquiry not found.', 404);
+  await db('inquiry_info')
+    .where('inquiry_id', inquiryId)
+    .update({
+      crm_record_status: inquiry.crm_record_status === 'New' ? 'Contacted' : inquiry.crm_record_status,
+      last_staff_response_timestamp: new Date(),
+    });
+  res.json({ inquiryId });
+}));
+
 async function loadAccountabilityData() {
   const funding = await db('funding').count({ fundingCount: 'funding_id' }).first();
   const fundingCount = nullableNumber(funding.fundingCount, 'funding count');
@@ -1777,7 +2050,9 @@ app.use((error, req, res, next) => {
   console.error(`Request failed for ${req.method} ${req.path}:`, error.message);
   if (req.path.startsWith('/api/')) {
     const failureMessage = req.path.startsWith('/api/admin/')
-      ? req.method === 'GET' ? 'Unable to load admin project data.' : 'Unable to update admin project data.'
+      ? req.path.startsWith('/api/admin/crm')
+        ? req.method === 'GET' ? 'Unable to load CRM data.' : 'Unable to update CRM data.'
+        : req.method === 'GET' ? 'Unable to load admin project data.' : 'Unable to update admin project data.'
       : req.path === '/api/public/inquiries'
         ? 'Unable to submit inquiry.'
       : req.method === 'POST' && req.path.startsWith('/api/site-content/')

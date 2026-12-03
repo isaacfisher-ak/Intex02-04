@@ -206,10 +206,10 @@
           "faqs": [
             {
               "q": "How are headline impact numbers calculated?",
-              "a": "Every counter on this page is calculated automatically from approved field entries recorded by SRCA staff in the Solomon Islands â€” never typed in manually."
+              "a": "Every counter on this page is calculated automatically from approved field entries recorded by SRCA staff in the Solomon Islands — never typed in manually."
             },
             {
-              "q": "How does SRCAâ€™s job-creation model work?",
+              "q": "How does SRCA’s job-creation model work?",
               "a": "We start small local businesses and hire community members first, teaching job and management skills before transitioning to independent ownership."
             },
             {
@@ -265,7 +265,7 @@
         "by": "Jordan Davis",
         "note": "Published update to involved",
         "data": {
-          "intro": "Choose a partnership path below to pre-fill the inquiry form. Every submission routes directly into SRCAâ€™s CRM for rapid follow-up.",
+          "intro": "Choose a partnership path below to pre-fill the inquiry form. Every submission routes directly into SRCA’s CRM for rapid follow-up.",
           "pathways": [
             {
               "type": "Donor",
@@ -379,7 +379,7 @@
               "theme": "shelter",
               "status": "In review",
               "consent": "Pending",
-              "consentDate": "â€”",
+              "consentDate": "—",
               "childGuardian": true,
               "guardianName": "Awaiting guardian signature"
             }
