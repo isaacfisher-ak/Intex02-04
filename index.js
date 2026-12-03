@@ -4,14 +4,12 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const {
-  AdminAddUserToGroupCommand,
   AdminCreateUserCommand,
+  AdminDeleteUserCommand,
   AdminDisableUserCommand,
   AdminEnableUserCommand,
   AdminGetUserCommand,
-  AdminListGroupsForUserCommand,
   InitiateAuthCommand,
-  AdminRemoveUserFromGroupCommand,
   RespondToAuthChallengeCommand,
   AdminUpdateUserAttributesCommand,
   ListUsersCommand,
@@ -210,7 +208,7 @@ async function loadSiteProjects() {
       totals.people_served,
       totals.employees,
       totals.hours,
-      totals.monthly_revenue,
+      latest.monthly_revenue,
       photo_data.photos
     FROM projects AS p
     JOIN pillars AS pl ON pl.pillar_id = p.pillar_id
@@ -232,8 +230,7 @@ async function loadSiteProjects() {
       SELECT
         SUM(people_served) AS people_served,
         SUM(employees) AS employees,
-        SUM(hours) AS hours,
-        SUM(monthly_revenue) AS monthly_revenue
+        SUM(hours) AS hours
       FROM project_entries
       WHERE project_id = p.project_id
     ) AS totals ON TRUE
@@ -1177,20 +1174,72 @@ async function finishCognitoLogin(req, res, authentication) {
     });
   }
   const cognitoGroups = Array.isArray(claims['cognito:groups']) ? claims['cognito:groups'].map((group) => String(group).toLowerCase()) : [];
-  const role = getRoleFromGroups(cognitoGroups);
-  if (!role) {
+  const email = String(claims.email || claims['cognito:username'] || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return res.status(403).json({
-      error: 'MFA succeeded, but this Cognito account is not in an SRCA role group (viewer, editor, admin, or boss). Ask the Boss to assign a role in Cognito.',
+      error: 'This Cognito account does not have a valid staff email address.',
     });
   }
+  let staffRecord;
+  try {
+    staffRecord = await db('staff').whereRaw('LOWER(staff_email) = ?', [email]).first();
+    if (!staffRecord || staffRecord.staff_role == null || String(staffRecord.staff_role).trim() === '') {
+      const legacyRole = getRoleFromGroups(cognitoGroups);
+      if (!legacyRole) {
+        return res.status(403).json({
+          error: 'This account has no staff-table role. Ask the Boss to add or link your staff record.',
+        });
+      }
+
+      if (!staffRecord) {
+        const name = String(claims.name || '').trim().split(/\s+/);
+        const newStaffRecord = {
+          staff_email: email,
+          staff_first: name.shift() || email,
+          staff_last: name.join(' '),
+          staff_password_hash: 'COGNITO_MANAGED',
+          staff_role: normalizeStaffRole(legacyRole),
+        };
+        try {
+          await db('staff').insert(newStaffRecord);
+        } catch (error) {
+          if (error.code !== '23505') throw error;
+        }
+      } else {
+        await db('staff')
+          .where('staff_id', staffRecord.staff_id)
+          .where((query) => query.whereNull('staff_role').orWhere('staff_role', ''))
+          .update({ staff_role: normalizeStaffRole(legacyRole) });
+      }
+      staffRecord = await db('staff').whereRaw('LOWER(staff_email) = ?', [email]).first();
+      if (!staffRecord) throw new Error('The staff record could not be found after linking.');
+    }
+  } catch (error) {
+    console.error('Staff access lookup failed:', {
+      name: error.name,
+      code: error.code,
+      message: error.message,
+    });
+    return res.status(503).json({ error: 'Unable to verify your staff access right now. Please try again shortly.' });
+  }
+  const role = normalizeStaffRole(staffRecord?.staff_role);
+  if (role === 'Field Officer') {
+    return res.status(403).json({ error: 'Field Officer records do not have access to the staff website.' });
+  }
+  if (!role) {
+    return res.status(403).json({
+      error: 'Your staff record does not have a valid role. Ask the Boss to update your staff record.',
+    });
+  }
+  const staffName = [staffRecord.staff_first, staffRecord.staff_last].filter(Boolean).join(' ').trim();
   req.session.regenerate((error) => {
     if (error) return res.status(500).json({ error: 'Unable to start a secure session.' });
     req.session.staff = {
       sub: claims.sub,
       username: claims['cognito:username'] || claims.email || claims.sub,
-      email: claims.email || claims['cognito:username'],
-      name: claims.name || claims.email || claims['cognito:username'],
-      role: role[0].toUpperCase() + role.slice(1),
+      email,
+      name: staffName || claims.name || email,
+      role,
     };
     res.json({ staff: req.session.staff });
   });
@@ -1204,11 +1253,24 @@ app.post('/auth/logout', (req, res) => {
   });
 });
 
-const staffRoles = ['viewer', 'editor', 'admin'];
+const assignableStaffRoles = ['Admin', 'Editor', 'Field Officer', 'Viewer'];
 const staffRoleGroups = ['boss', 'admin', 'editor', 'viewer'];
 
 function getRoleFromGroups(groups) {
   return staffRoleGroups.find((candidate) => groups.includes(candidate));
+}
+
+function normalizeStaffRole(role) {
+  const normalizedRole = String(role || '').trim().toLowerCase();
+  const roles = ['admin', 'boss', 'editor', 'field officer', 'viewer'];
+  return roles.includes(normalizedRole)
+    ? normalizedRole.split(' ').map((part) => part[0].toUpperCase() + part.slice(1)).join(' ')
+    : null;
+}
+
+function splitStaffName(name) {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  return { first: parts.shift() || '', last: parts.join(' ') };
 }
 
 function getStaffPoolId(res) {
@@ -1216,20 +1278,26 @@ function getStaffPoolId(res) {
   return process.env.COGNITO_USER_POOL_ID;
 }
 
-async function getUserGroups(userPoolId, username) {
-  const result = await cognito.send(new AdminListGroupsForUserCommand({
-    UserPoolId: userPoolId,
-    Username: username,
-    Limit: 60,
-  }));
-  return (result.Groups || []).map((group) => String(group.GroupName || '').toLowerCase());
-}
-
 app.get('/api/admin/staff', requireStaff, requireBoss, async (req, res) => {
   const userPoolId = getStaffPoolId(res);
   if (!userPoolId) return;
+  let staffRecords;
   try {
-    const users = [];
+    staffRecords = await db('staff')
+      .select('staff_email', 'staff_first', 'staff_last', 'staff_role');
+  } catch (error) {
+    console.error('Staff database list failed:', {
+      name: error.name,
+      code: error.code,
+      message: error.message,
+    });
+    return res.status(500).json({ error: 'Unable to load staff records from the database.' });
+  }
+
+  const users = [];
+  let cognitoStatusAvailable = true;
+  let warning = '';
+  try {
     let paginationToken;
     do {
       const page = await cognito.send(new ListUsersCommand({
@@ -1240,25 +1308,46 @@ app.get('/api/admin/staff', requireStaff, requireBoss, async (req, res) => {
       users.push(...(page.Users || []));
       paginationToken = page.PaginationToken;
     } while (paginationToken);
-
-    const staff = await Promise.all(users.map(async (user) => {
-      const attributes = Object.fromEntries((user.Attributes || []).map(({ Name, Value }) => [Name, Value]));
-      const groups = await getUserGroups(userPoolId, user.Username);
-      return {
-        username: user.Username,
-        email: attributes.email || user.Username,
-        name: attributes.name || '',
-        enabled: Boolean(user.Enabled),
-        status: user.UserStatus,
-        role: getRoleFromGroups(groups),
-      };
-    }));
-    staff.sort((a, b) => a.email.localeCompare(b.email));
-    res.json({ staff });
   } catch (error) {
-    console.error('Cognito staff list failed:', error.name);
-    res.status(500).json({ error: 'Unable to load staff from Cognito.' });
+    console.error('Staff list failed:', {
+      name: error.name,
+      code: error.code,
+      message: error.message,
+    });
+    cognitoStatusAvailable = false;
+    warning = ['CredentialsProviderError', 'TokenProviderError'].includes(error.name)
+      ? 'Staff records loaded, but AWS credentials are unavailable. Configure AWS credentials to load Cognito status or manage site accounts.'
+      : 'Staff records loaded, but Cognito status could not be checked. Review the server log and Cognito permissions.';
   }
+
+  const cognitoUsersByEmail = new Map(users.map((user) => {
+    const attributes = Object.fromEntries((user.Attributes || []).map(({ Name, Value }) => [Name, Value]));
+    const email = String(attributes.email || user.Username || '').trim().toLowerCase();
+    return [email, {
+      username: user.Username,
+      email,
+      enabled: Boolean(user.Enabled),
+      status: user.UserStatus,
+    }];
+  }));
+  const staff = staffRecords.map((record) => {
+    const email = String(record.staff_email || '').trim().toLowerCase();
+    const cognitoUser = cognitoUsersByEmail.get(email);
+    const role = normalizeStaffRole(record.staff_role);
+    return {
+      username: cognitoUser?.username || email,
+      email,
+      name: [record.staff_first, record.staff_last].filter(Boolean).join(' ').trim(),
+      role: role?.toLowerCase() || '',
+      noSiteAccess: role === 'Field Officer',
+      enabled: cognitoStatusAvailable ? Boolean(cognitoUser?.enabled) : null,
+      status: !cognitoStatusAvailable ? 'COGNITO_STATUS_UNAVAILABLE' : cognitoUser?.status || 'NO_COGNITO_ACCOUNT',
+      cognitoLinked: cognitoStatusAvailable ? Boolean(cognitoUser) : null,
+      cognitoStatusAvailable,
+    };
+  });
+  staff.sort((a, b) => a.email.localeCompare(b.email));
+  res.json({ staff, cognitoStatusAvailable, warning });
 });
 
 app.post('/api/admin/staff', requireStaff, requireBoss, async (req, res) => {
@@ -1266,12 +1355,42 @@ app.post('/api/admin/staff', requireStaff, requireBoss, async (req, res) => {
   if (!userPoolId) return;
   const email = String(req.body.email || '').trim().toLowerCase();
   const name = String(req.body.name || '').trim();
-  const role = String(req.body.role || '').trim().toLowerCase();
+  const role = normalizeStaffRole(req.body.role);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
     return res.status(400).json({ error: 'Enter a valid staff email address.' });
   }
   if (!name || name.length > 100) return res.status(400).json({ error: 'Enter a name up to 100 characters.' });
-  if (!staffRoles.includes(role)) return res.status(400).json({ error: 'Choose viewer, editor, or admin.' });
+  if (!assignableStaffRoles.includes(role)) return res.status(400).json({ error: 'Choose Admin, Editor, Field Officer, or Viewer.' });
+  const { first, last } = splitStaffName(name);
+  let existingRecord;
+  try {
+    existingRecord = await db('staff').whereRaw('LOWER(staff_email) = ?', [email]).first('staff_id');
+  } catch (error) {
+    console.error('Staff record lookup before create failed:', error.name);
+    return res.status(500).json({ error: 'Unable to check whether this staff record already exists.' });
+  }
+  if (existingRecord) return res.status(409).json({ error: 'A staff-table record already uses that email.' });
+
+  if (role === 'Field Officer') {
+    try {
+      await db('staff').insert({
+        staff_email: email,
+        staff_first: first,
+        staff_last: last,
+        staff_password_hash: 'NO_SITE_ACCESS',
+        staff_role: role,
+      });
+    } catch (error) {
+      console.error('Field Officer staff record create failed:', error.name);
+      const duplicate = error.code === '23505';
+      return res.status(duplicate ? 409 : 500).json({
+        error: duplicate ? 'A staff-table record already uses that email.' : 'Unable to save the Field Officer staff record.',
+      });
+    }
+    return res.status(201).json({ message: 'Field Officer record created without a site account.' });
+  }
+
+  let cognitoUsername;
   try {
     const created = await cognito.send(new AdminCreateUserCommand({
       UserPoolId: userPoolId,
@@ -1283,17 +1402,43 @@ app.post('/api/admin/staff', requireStaff, requireBoss, async (req, res) => {
       ],
       DesiredDeliveryMediums: ['EMAIL'],
     }));
-    await cognito.send(new AdminAddUserToGroupCommand({
-      UserPoolId: userPoolId,
-      Username: created.User.Username,
-      GroupName: role,
-    }));
-    res.status(201).json({ message: 'Staff account created. Cognito will email the invitation.' });
+    cognitoUsername = created.User?.Username || email;
   } catch (error) {
     console.error('Cognito staff create failed:', error.name);
     const status = ['UsernameExistsException', 'AliasExistsException'].includes(error.name) ? 409 : 500;
     res.status(status).json({ error: status === 409 ? 'A Cognito account already uses that email.' : 'Unable to create the Cognito staff account.' });
+    return;
   }
+
+  try {
+    await db('staff').insert({
+      staff_email: email,
+      staff_first: first,
+      staff_last: last,
+      staff_password_hash: 'COGNITO_MANAGED',
+      staff_role: role,
+    });
+  } catch (error) {
+    console.error('Staff record create failed:', error.name);
+    try {
+      await cognito.send(new AdminDeleteUserCommand({
+        UserPoolId: userPoolId,
+        Username: cognitoUsername,
+      }));
+    } catch (cleanupError) {
+      console.error('Cognito account rollback failed after staff record create failure:', cleanupError.name);
+      return res.status(500).json({
+        error: 'The Cognito account was created but the staff record could not be saved or rolled back. Contact the system administrator.',
+      });
+    }
+    const duplicate = error.code === '23505';
+    return res.status(duplicate ? 409 : 500).json({
+      error: duplicate
+        ? 'A staff-table record already uses that email. The new Cognito account was removed.'
+        : 'Unable to save the staff record. The new Cognito account was removed.',
+    });
+  }
+  res.status(201).json({ message: 'Staff record created and Cognito invitation sent.' });
 });
 
 app.post('/api/admin/staff/:username/resend-invitation', requireStaff, requireBoss, async (req, res) => {
@@ -1328,42 +1473,62 @@ app.patch('/api/admin/staff/:username', requireStaff, requireBoss, async (req, r
   if (!userPoolId) return;
   const username = String(req.params.username || '');
   const name = req.body.name == null ? undefined : String(req.body.name).trim();
-  const role = req.body.role == null ? undefined : String(req.body.role).trim().toLowerCase();
+  const role = req.body.role == null ? undefined : normalizeStaffRole(req.body.role);
   const enabled = req.body.enabled;
   if (!username || username.length > 128) return res.status(400).json({ error: 'Invalid staff account.' });
   if (name !== undefined && (!name || name.length > 100)) return res.status(400).json({ error: 'Enter a name up to 100 characters.' });
-  if (role !== undefined && !staffRoles.includes(role)) return res.status(400).json({ error: 'Choose viewer, editor, or admin. The boss role is assigned in Cognito.' });
+  if (role !== undefined && (!role || !assignableStaffRoles.includes(role))) return res.status(400).json({ error: 'Choose Admin, Editor, Field Officer, or Viewer. The Boss role cannot be changed here.' });
   if (enabled !== undefined && typeof enabled !== 'boolean') return res.status(400).json({ error: 'Account status must be enabled or disabled.' });
   const isSelf = username === req.session.staff.username || username === req.session.staff.email || username === req.session.staff.sub;
   if (isSelf && enabled === false) return res.status(400).json({ error: 'The boss account cannot disable itself.' });
   try {
-    const currentGroups = await getUserGroups(userPoolId, username);
-    if (role !== undefined && currentGroups.includes('boss')) {
-      return res.status(400).json({ error: 'The boss role is assigned in Cognito and cannot be changed here.' });
+    let user;
+    let email;
+    try {
+      user = await cognito.send(new AdminGetUserCommand({ UserPoolId: userPoolId, Username: username }));
+      email = String(user.UserAttributes?.find((attribute) => attribute.Name === 'email')?.Value || '').trim().toLowerCase();
+    } catch (error) {
+      if (error.name !== 'UserNotFoundException') throw error;
+      email = username.trim().toLowerCase();
     }
-    if (name !== undefined) {
+    if (!email) return res.status(404).json({ error: 'This account has no matching staff email.' });
+    const staffRecord = await db('staff').whereRaw('LOWER(staff_email) = ?', [email]).first();
+    if (!staffRecord) return res.status(404).json({ error: 'No staff-table record is linked to this Cognito account.' });
+    const updatedRole = role === undefined ? normalizeStaffRole(staffRecord.staff_role) : role;
+    if (normalizeStaffRole(staffRecord.staff_role) === 'Boss' && role !== undefined) {
+      return res.status(400).json({ error: 'The Boss role cannot be changed here.' });
+    }
+    if (enabled !== undefined && !user) return res.status(400).json({ error: 'This staff record has no Cognito account to enable or disable.' });
+    if (updatedRole === 'Field Officer' && enabled === true) {
+      return res.status(400).json({ error: 'Field Officers cannot have a Cognito site account enabled.' });
+    }
+
+    if (name !== undefined && user) {
       await cognito.send(new AdminUpdateUserAttributesCommand({
         UserPoolId: userPoolId,
         Username: username,
         UserAttributes: [{ Name: 'name', Value: name }],
       }));
     }
-    if (role !== undefined) {
-      for (const groupName of staffRoles) {
-        if (currentGroups.includes(groupName) && groupName !== role) {
-          await cognito.send(new AdminRemoveUserFromGroupCommand({ UserPoolId: userPoolId, Username: username, GroupName: groupName }));
-        }
-      }
-      if (!currentGroups.includes(role)) {
-        await cognito.send(new AdminAddUserToGroupCommand({ UserPoolId: userPoolId, Username: username, GroupName: role }));
-      }
+
+    const staffName = name === undefined ? undefined : splitStaffName(name);
+    const updates = {};
+    if (staffName) {
+      updates.staff_first = staffName.first;
+      updates.staff_last = staffName.last;
     }
+    if (role !== undefined) updates.staff_role = role;
+    if (Object.keys(updates).length) await db('staff').where('staff_id', staffRecord.staff_id).update(updates);
+
     if (enabled === true) await cognito.send(new AdminEnableUserCommand({ UserPoolId: userPoolId, Username: username }));
     if (enabled === false) await cognito.send(new AdminDisableUserCommand({ UserPoolId: userPoolId, Username: username }));
-    res.json({ message: 'Staff account updated.' });
+    if (updatedRole === 'Field Officer' && user?.Enabled && enabled !== false) {
+      await cognito.send(new AdminDisableUserCommand({ UserPoolId: userPoolId, Username: username }));
+    }
+    res.json({ message: updatedRole === 'Field Officer' ? 'Staff record updated; Field Officer site access is disabled.' : 'Staff record updated.' });
   } catch (error) {
-    console.error('Cognito staff update failed:', error.name);
-    res.status(500).json({ error: 'Unable to update the Cognito staff account.' });
+    console.error('Staff record update failed:', error.name);
+    res.status(500).json({ error: 'Unable to update the staff record and Cognito account. Refresh and verify the current values.' });
   }
 });
 
