@@ -1550,6 +1550,45 @@
     // =========================================================================
     // 5. 2-STEP MFA STAFF LOGIN
     // =========================================================================
+    const STAFF_PASSWORD_SPECIAL_CHARACTERS = new Set([
+      '^', '$', '*', '.', '[', ']', '{', '}', '(', ')', '?', '"', '!', '@', '#', '%', '&', '/', '\\',
+      ',', '>', '<', "'", ':', ';', '|', '_', '~', '`', '=', '+', '-',
+    ]);
+
+    function getStaffPasswordRequirements(password) {
+      const characters = Array.from(password);
+      return [
+        { key: 'length', label: 'At least 8 characters', met: characters.length >= 8 },
+        { key: 'uppercase', label: 'At least one uppercase letter (A–Z)', met: /[A-Z]/.test(password) },
+        { key: 'lowercase', label: 'At least one lowercase letter (a–z)', met: /[a-z]/.test(password) },
+        { key: 'number', label: 'At least one number (0–9)', met: /[0-9]/.test(password) },
+        {
+          key: 'symbol',
+          label: 'At least one special character (for example !, #, or @)',
+          met: characters.some((character, index) => (
+            STAFF_PASSWORD_SPECIAL_CHARACTERS.has(character) ||
+            (character === ' ' && index > 0 && index < characters.length - 1)
+          )),
+        },
+        { key: 'maximum', label: 'No more than 256 characters', met: characters.length <= 256 },
+      ];
+    }
+
+    function updateStaffPasswordRequirements() {
+      const input = document.getElementById('new-password');
+      if (!input) return;
+      const requirements = getStaffPasswordRequirements(input.value);
+      requirements.forEach((requirement) => {
+        const status = document.getElementById(`new-password-rule-${requirement.key}`);
+        if (!status) return;
+        status.textContent = requirement.met ? '✓' : '○';
+        status.style.color = requirement.met ? '#176B45' : 'var(--muted)';
+        status.setAttribute('aria-label', requirement.met ? 'Met' : 'Not met');
+      });
+      const submitButton = document.getElementById('new-password-submit');
+      if (submitButton) submitButton.disabled = state.loginSubmitting || requirements.some((requirement) => !requirement.met);
+    }
+
     function renderLogin() {
       const mfaInstructions = state.loginChallenge === 'SOFTWARE_TOKEN_MFA'
         ? 'Enter the six-digit code from your authenticator app.'
@@ -1587,9 +1626,18 @@
                   <p class="text-xs text-muted mt-1">Your temporary password must be replaced before you can continue.</p>
                 </div>
                 <form onsubmit="handleLogin2(event)" class="flex flex-col gap-4">
-                  <div><label class="field-label" for="new-password">New password</label><input id="new-password" type="password" minlength="8" autocomplete="new-password" required class="input" /></div>
+                  <div>
+                    <label class="field-label" for="new-password">New password</label>
+                    <input id="new-password" type="password" minlength="8" maxlength="256" autocomplete="new-password" aria-describedby="new-password-requirements" required class="input" oninput="updateStaffPasswordRequirements()" />
+                  </div>
+                  <div id="new-password-requirements" class="card-mint text-xs" aria-live="polite">
+                    <p class="font-bold mb-2">Your password must meet every requirement:</p>
+                    <ul class="flex flex-col gap-1" style="list-style:none;padding:0;margin:0;">
+                      ${getStaffPasswordRequirements('').map((requirement) => `<li><span id="new-password-rule-${requirement.key}" aria-label="Not met" style="display:inline-block;width:1.2em;color:var(--muted);">○</span> ${requirement.label}</li>`).join('')}
+                    </ul>
+                  </div>
                   ${state.loginError ? `<p class="text-xs" role="alert" style="color:#b42318;">${esc(state.loginError)}</p>` : ''}
-                  <button type="submit" class="btn btn-primary w-full">Set password</button>
+                  <button id="new-password-submit" type="submit" class="btn btn-primary w-full" disabled>Set password</button>
                 </form>
               ` : `
                 <div class="text-center mb-4">
@@ -1648,6 +1696,14 @@
     async function handleLogin2(e) {
       e.preventDefault();
       if (state.loginSubmitting) return;
+      const newPassword = state.loginChallenge === 'NEW_PASSWORD_REQUIRED'
+        ? document.getElementById('new-password').value
+        : '';
+      if (state.loginChallenge === 'NEW_PASSWORD_REQUIRED' && getStaffPasswordRequirements(newPassword).some((requirement) => !requirement.met)) {
+        state.loginError = 'Choose a password that meets every requirement listed above.';
+        render();
+        return;
+      }
       state.loginSubmitting = true;
       const submitButton = e.target.querySelector('button[type="submit"]');
       if (submitButton) {
@@ -1664,7 +1720,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             code,
-            newPassword: state.loginChallenge === 'NEW_PASSWORD_REQUIRED' ? document.getElementById('new-password').value : '',
+            newPassword,
           }),
         });
         const result = await response.json();
