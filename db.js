@@ -1,5 +1,7 @@
 require('dotenv').config();
 
+const fs = require('fs');
+const path = require('path');
 const knex = require('knex');
 
 const requiredVariables = ['DB_HOST', 'DB_NAME', 'DB_USER', 'DB_PASSWORD'];
@@ -24,7 +26,12 @@ if (missingVariables.length === requiredVariables.length) {
       database: process.env.DB_NAME,
       user: process.env.DB_USER,
       password: process.env.DB_PASSWORD,
-      ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: true } : false,
+      ssl: process.env.DB_SSL === 'true'
+        ? {
+            ca: fs.readFileSync(path.join(__dirname, 'certs', 'rds-global-bundle.pem'), 'utf8'),
+            rejectUnauthorized: true,
+          }
+        : false,
     },
     pool: {
       min: 0,
