@@ -24,7 +24,7 @@
     }
 
     function renderLogo(dark = false, compact = false) {
-      const height = compact ? 38 : 48;
+      const height = compact ? 56 : 54;
       const darkSurface = dark ? 'background:#fff;padding:4px 8px;border-radius:4px;' : '';
       return `
         <img src="/images/SRCA-Leaf-Sun-%26-Wave-Logo.png"
