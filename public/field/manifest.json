@@ -1,0 +1,7 @@
+{
+  "name": "SRCA Field App",
+  "short_name": "SRCA Field",
+  "start_url": "/field",
+  "scope": "/field/",
+  "display": "standalone"
+}
