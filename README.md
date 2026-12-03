@@ -83,9 +83,12 @@ its `staff_role` is authoritative. Role or account changes take effect after
 the current session ends. Editors can save drafts but cannot publish; Admins
 and Bosses can edit and publish content and manage project records; Viewers are
 read-only. Only users with the Boss role can manage staff accounts. Email, SMS,
-and authenticator-app MFA challenges are supported. The admin CRM workbench's
-demo records and edits remain in-memory; public inquiry submissions are saved
-to PostgreSQL.
+and authenticator-app MFA challenges are supported. The admin CRM loads
+inquiries and related submitter, organization, pillar, support, and contact data
+from PostgreSQL. CRM status, owner, notes, additional contacts, and triage
+overrides are saved there as well. The AI reply feature drafts text but does
+not send email; marking an inquiry contacted only updates its status and
+response timestamp.
 
 Projects on the public Home, Our Work, Impact Map, and Businesses pages come
 from `Projects`, `Pillars`, and the latest `Project_Entries` row. The Businesses
