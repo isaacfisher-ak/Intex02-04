@@ -1,6 +1,7 @@
 const express = require('express');
 const session = require('express-session');
 const path = require('path');
+const fs = require('fs');
 const crypto = require('crypto');
 const {
   AdminAddUserToGroupCommand,
@@ -9,14 +10,16 @@ const {
   AdminEnableUserCommand,
   AdminGetUserCommand,
   AdminListGroupsForUserCommand,
-  AdminInitiateAuthCommand,
+  InitiateAuthCommand,
   AdminRemoveUserFromGroupCommand,
-  AdminRespondToAuthChallengeCommand,
+  RespondToAuthChallengeCommand,
   AdminUpdateUserAttributesCommand,
   ListUsersCommand,
   CognitoIdentityProviderClient,
 } = require('@aws-sdk/client-cognito-identity-provider');
+const { CognitoJwtVerifier } = require('aws-jwt-verify');
 const db = require('./db');
+const siteContentStore = require('./site-content-store');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -25,6 +28,7 @@ app.locals.db = db;
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 const isProduction = process.env.NODE_ENV === 'production';
+if (isProduction) app.set('trust proxy', 1);
 const sessionSecret = process.env.SESSION_SECRET || (!isProduction && 'local-development-only-change-me');
 if (!sessionSecret) throw new Error('SESSION_SECRET must be set in production.');
 app.use(session({
@@ -34,50 +38,949 @@ app.use(session({
   saveUninitialized: false,
   cookie: { httpOnly: true, secure: isProduction, sameSite: 'lax', maxAge: 8 * 60 * 60 * 1000 },
 }));
-app.use(express.json({ limit: '16kb' }));
+app.use('/vendor/leaflet', express.static(path.join(__dirname, 'node_modules', 'leaflet', 'dist')));
+app.use(express.json({ limit: '1mb' }));
+
+function asyncRoute(handler) {
+  return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+}
+
+function errorWithStatus(message, statusCode) {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  return error;
+}
+
+function validatePageKey(req, res, next) {
+  if (!siteContentStore.pageKeys.includes(req.params.pageKey)) {
+    return res.status(404).json({ error: 'Unknown site page.' });
+  }
+  next();
+}
+
+function isContentObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function roleIsAllowed(role, allowedRoles) {
+  return allowedRoles.includes(role);
+}
+
+function requireStaffRole(allowedRoles) {
+  return (req, res, next) => {
+    if (!req.session.staff) {
+      return res.status(401).json({ error: 'Please sign in to continue.' });
+    }
+    if (!roleIsAllowed(req.session.staff.role, allowedRoles)) {
+      return res.status(403).json({ error: 'Your staff role does not allow this action.' });
+    }
+    next();
+  };
+}
+
+function isAdminRole(role) {
+  return roleIsAllowed(role, ['Admin', 'Boss']);
+}
+
+function requireProjectAdmin(req, res, next) {
+  if (!req.session.staff) {
+    return res.status(401).json({ error: 'Please sign in to continue.' });
+  }
+  if (!isAdminRole(req.session.staff.role)) {
+    return res.status(403).json({ error: 'Only Admins can manage project records.' });
+  }
+  next();
+}
+
+function formatTimestamp() {
+  const now = new Date();
+  return `${now.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} ${now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+}
+
+function serializeForHtml(value) {
+  return JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, (character) => ({
+    '<': '\\u003c',
+    '>': '\\u003e',
+    '&': '\\u0026',
+    '\u2028': '\\u2028',
+    '\u2029': '\\u2029',
+  })[character]);
+}
+
+function getClientSiteContent(siteContent) {
+  const clientContent = JSON.parse(JSON.stringify(siteContent));
+  clientContent.availableProjectIds = getAvailableProjectIds(siteContent);
+  const liveFeaturedProjectIds = Array.isArray(clientContent.live.work.featuredProjectIds)
+    ? clientContent.live.work.featuredProjectIds
+    : [];
+  const draftFeaturedProjectIds = clientContent.drafts.work && Array.isArray(clientContent.drafts.work.featuredProjectIds)
+    ? clientContent.drafts.work.featuredProjectIds
+    : liveFeaturedProjectIds;
+
+  clientContent.live.work = { featuredProjectIds: liveFeaturedProjectIds };
+  if (clientContent.drafts.work) {
+    clientContent.drafts.work = { featuredProjectIds: draftFeaturedProjectIds };
+  }
+  ['businesses', 'accountability', 'university'].forEach((pageKey) => {
+    clientContent.live[pageKey] = {};
+    if (clientContent.drafts[pageKey]) clientContent.drafts[pageKey] = {};
+  });
+  Object.keys(clientContent.versionHistory).forEach((pageKey) => {
+    clientContent.versionHistory[pageKey] = clientContent.versionHistory[pageKey].map(({ ts, by, note }) => ({ ts, by, note }));
+  });
+  return clientContent;
+}
+
+function nullableNumber(value, fieldName) {
+  if (value === null || value === undefined) return null;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) throw new Error(`The database returned an invalid ${fieldName}.`);
+  return parsed;
+}
+
+function parseGpsCoordinates(value, projectId) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const coordinates = value.split(',').map((coordinate) => Number(coordinate.trim()));
+  if (coordinates.length !== 2 || !Number.isFinite(coordinates[0]) || !Number.isFinite(coordinates[1]) ||
+      coordinates[0] < -90 || coordinates[0] > 90 || coordinates[1] < -180 || coordinates[1] > 180) {
+    console.warn(`Project ${projectId} has invalid GPS coordinates; its map marker will be omitted.`);
+    return null;
+  }
+  return {
+    latitude: coordinates[0],
+    longitude: coordinates[1],
+    gps: value.trim(),
+  };
+}
+
+function resolveLocalProjectPhotoPath(photoName, projectId, photoId) {
+  if (typeof photoName !== 'string') return null;
+  const fileName = path.win32.basename(path.posix.basename(photoName.trim()));
+  const allowedExtensions = ['.jpg', '.jpeg', '.png', '.webp', '.avif', '.gif'];
+  if (!fileName || fileName === '.' || fileName === '..' ||
+      !allowedExtensions.includes(path.extname(fileName).toLowerCase())) {
+    console.warn(`Project ${projectId} photo ${photoId} has an invalid local filename; it will be omitted.`);
+    return null;
+  }
+
+  const photoDirectory = path.resolve(__dirname, 'public', 'sample-photos');
+  const photoPath = path.resolve(photoDirectory, fileName);
+  if (!photoPath.toLowerCase().startsWith(`${photoDirectory}${path.sep}`.toLowerCase())) {
+    console.warn(`Project ${projectId} photo ${photoId} resolves outside the photo folder; it will be omitted.`);
+    return null;
+  }
+
+  try {
+    if (!fs.lstatSync(photoPath).isFile()) {
+      console.warn(`Project ${projectId} photo ${photoId} is not a regular file; it will be omitted.`);
+      return null;
+    }
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      console.warn(`Project ${projectId} photo ${photoId} is missing from public/sample-photos; it will be omitted.`);
+      return null;
+    }
+    throw error;
+  }
+
+  return photoPath;
+}
+
+function getLocalProjectPhotoUrl(photoName, projectId, photoId) {
+  const photoPath = resolveLocalProjectPhotoPath(photoName, projectId, photoId);
+  if (!photoPath) return null;
+
+  const numericProjectId = Number(projectId);
+  const numericPhotoId = Number(photoId);
+  if (!Number.isSafeInteger(numericProjectId) || !Number.isSafeInteger(numericPhotoId)) return null;
+  return `/project-photos/${numericProjectId}/${numericPhotoId}`;
+}
+
+async function loadSiteProjects() {
+  const result = await db.raw(`
+    SELECT
+      p.project_id,
+      p.project_name,
+      p.project_description,
+      pl.pillar_id,
+      pl.pillar_name,
+      latest.entry_timestamp,
+      latest.entry_type,
+      latest.location_gps,
+      totals.people_served,
+      totals.employees,
+      totals.hours,
+      totals.monthly_revenue,
+      photo_data.photos
+    FROM projects AS p
+    JOIN pillars AS pl ON pl.pillar_id = p.pillar_id
+    LEFT JOIN LATERAL (
+      SELECT
+        entry_timestamp,
+        entry_type,
+        location_gps,
+        people_served,
+        employees,
+        hours,
+        monthly_revenue
+      FROM project_entries
+      WHERE project_id = p.project_id
+      ORDER BY entry_timestamp DESC, entry_id DESC
+      LIMIT 1
+    ) AS latest ON TRUE
+    LEFT JOIN LATERAL (
+      SELECT
+        SUM(people_served) AS people_served,
+        SUM(employees) AS employees,
+        SUM(hours) AS hours,
+        SUM(monthly_revenue) AS monthly_revenue
+      FROM project_entries
+      WHERE project_id = p.project_id
+    ) AS totals ON TRUE
+    LEFT JOIN LATERAL (
+      SELECT COALESCE(
+        json_agg(
+          json_build_object('photoId', eligible.photo_id, 'photoName', eligible.photo_name)
+          ORDER BY eligible.entry_timestamp DESC, eligible.photo_id
+        ),
+        '[]'::json
+      ) AS photos
+      FROM (
+        SELECT pp.photo_id, pp.photo_name, pe.entry_timestamp
+        FROM project_entries AS pe
+        JOIN project_photos AS pp ON pp.entry_id = pe.entry_id
+        JOIN project_review_status AS prs ON prs.photo_id = pp.photo_id
+        WHERE pe.project_id = p.project_id
+          AND pp.all_consent_recorded IS TRUE
+          AND LOWER(BTRIM(prs.review_status)) = 'approved'
+      ) AS eligible
+    ) AS photo_data ON TRUE
+    ORDER BY pl.pillar_name, p.project_name
+  `);
+
+  return result.rows.map((row) => {
+    const coordinates = parseGpsCoordinates(row.location_gps, row.project_id);
+    if (!Array.isArray(row.photos)) throw new Error(`Project ${row.project_id} returned an invalid photo list.`);
+    return {
+      projectId: Number(row.project_id),
+      projectName: row.project_name,
+      projectDescription: row.project_description,
+      pillarId: Number(row.pillar_id),
+      pillarName: row.pillar_name,
+      entryTimestamp: row.entry_timestamp,
+      entryType: row.entry_type,
+      gps: coordinates ? coordinates.gps : null,
+      latitude: coordinates ? coordinates.latitude : null,
+      longitude: coordinates ? coordinates.longitude : null,
+      peopleServed: nullableNumber(row.people_served, 'people-served value'),
+      employees: nullableNumber(row.employees, 'employee count'),
+      hours: nullableNumber(row.hours, 'hours value'),
+      monthlyRevenue: nullableNumber(row.monthly_revenue, 'monthly revenue'),
+      photos: row.photos.map((photo) => getLocalProjectPhotoUrl(photo.photoName, row.project_id, photo.photoId))
+        .filter((url) => url !== null),
+    };
+  });
+}
+
+async function loadProjectCatalog() {
+  const rows = await db('projects as p')
+    .join('pillars as pl', 'pl.pillar_id', 'p.pillar_id')
+    .select('p.project_id', 'p.project_name', 'p.project_description', 'pl.pillar_id', 'pl.pillar_name')
+    .orderBy([{ column: 'pl.pillar_name' }, { column: 'p.project_name' }]);
+  return rows.map((row) => ({
+    projectId: Number(row.project_id),
+    projectName: row.project_name,
+    projectDescription: row.project_description,
+    pillarId: Number(row.pillar_id),
+    pillarName: row.pillar_name,
+  }));
+}
+
+function getPublishedProjectIds(siteContent) {
+  const featuredProjectIds = siteContent.live.work.featuredProjectIds;
+  return [...new Set(
+    (Array.isArray(featuredProjectIds) ? featuredProjectIds : [])
+      .map(Number)
+      .filter((projectId) => Number.isSafeInteger(projectId) && projectId > 0)
+  )];
+}
+
+function getAvailableProjectIds(siteContent) {
+  const availableProjectIds = Array.isArray(siteContent.availableProjectIds)
+    ? siteContent.availableProjectIds
+    : getPublishedProjectIds(siteContent);
+  return [...new Set(
+    availableProjectIds
+      .map(Number)
+      .filter((projectId) => Number.isSafeInteger(projectId) && projectId > 0)
+  )];
+}
+
+function positiveId(value, fieldName) {
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    throw errorWithStatus(`${fieldName} must be a positive integer.`, 400);
+  }
+  return parsed;
+}
+
+function nullableRequestText(value, fieldName, maxLength, preserveWhitespace) {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value !== 'string') throw errorWithStatus(`${fieldName} must be text.`, 400);
+  const normalized = preserveWhitespace ? value : value.trim();
+  if (!normalized.trim()) return null;
+  if (normalized.length > maxLength) {
+    throw errorWithStatus(`${fieldName} must be ${maxLength} characters or fewer.`, 400);
+  }
+  return normalized;
+}
+
+function nullableRequestNumber(value, fieldName, integerOnly) {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value !== 'number' && typeof value !== 'string') {
+    throw errorWithStatus(`${fieldName} must be a number.`, 400);
+  }
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0 || (integerOnly && !Number.isSafeInteger(parsed))) {
+    throw errorWithStatus(`${fieldName} must be a valid non-negative ${integerOnly ? 'integer' : 'number'}.`, 400);
+  }
+  return parsed;
+}
+
+function nullableRequestTimestamp(value) {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) {
+    throw errorWithStatus('Entry timestamp must be a valid date and time.', 400);
+  }
+  return new Date(value).toISOString();
+}
+
+function nullableRequestDate(value, fieldName) {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw errorWithStatus(`${fieldName} must use YYYY-MM-DD.`, 400);
+  }
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) {
+    throw errorWithStatus(`${fieldName} must be a valid calendar date.`, 400);
+  }
+  return value;
+}
+
+function nullableRequestGps(value) {
+  const normalized = nullableRequestText(value, 'GPS location', 100, false);
+  if (normalized === null) return null;
+  const coordinates = normalized.split(',').map((coordinate) => Number(coordinate.trim()));
+  if (coordinates.length !== 2 || !Number.isFinite(coordinates[0]) || !Number.isFinite(coordinates[1]) ||
+      coordinates[0] < -90 || coordinates[0] > 90 || coordinates[1] < -180 || coordinates[1] > 180) {
+    throw errorWithStatus('GPS location must be latitude, longitude using valid coordinates.', 400);
+  }
+  return normalized;
+}
+
+function projectEntryInput(body) {
+  if (!isContentObject(body)) throw errorWithStatus('Entry data must be a JSON object.', 400);
+  return {
+    entry_timestamp: nullableRequestTimestamp(body.entryTimestamp),
+    entry_type: nullableRequestText(body.entryType, 'Entry type', 100, false),
+    location_gps: nullableRequestGps(body.locationGps),
+    people_served: nullableRequestNumber(body.peopleServed, 'People served', true),
+    employees: nullableRequestNumber(body.employees, 'Employees', true),
+    hours: nullableRequestNumber(body.hours, 'Hours', false),
+    monthly_revenue: nullableRequestNumber(body.monthlyRevenue, 'Monthly revenue', false),
+    note: nullableRequestText(body.note, 'Entry note', 10000, true),
+  };
+}
+
+function consentInput(body, requireComplete) {
+  if (!isContentObject(body)) throw errorWithStatus('Consent data must be a JSON object.', 400);
+  const consentGivenBy = nullableRequestText(body.consentGivenBy, 'Consent given by', 200, false);
+  const consentDate = nullableRequestDate(body.consentDate, 'Consent date');
+  if (requireComplete && (!consentGivenBy || !consentDate)) {
+    throw errorWithStatus('A consent giver and consent date are required for a new consent record.', 400);
+  }
+  return {
+    consent_given_by: consentGivenBy,
+    consent_date: consentDate,
+    guardian_name: nullableRequestText(body.guardianName, 'Guardian name', 200, false),
+  };
+}
+
+async function loadAdminProjectWorkspace() {
+  const [projectRows, entryRows, photoRows, consentRows, peopleRows, pillars, siteContent] = await Promise.all([
+    db('projects as p')
+      .join('pillars as pl', 'pl.pillar_id', 'p.pillar_id')
+      .select('p.project_id', 'p.project_name', 'p.project_description', 'pl.pillar_id', 'pl.pillar_name')
+      .orderBy([{ column: 'pl.pillar_id' }, { column: 'p.project_name' }]),
+    db('project_entries')
+      .select('entry_id', 'project_id', 'entry_timestamp', 'entry_type', 'location_gps', 'people_served', 'employees', 'hours', 'monthly_revenue', 'note')
+      .orderBy([{ column: 'project_id' }, { column: 'entry_timestamp', order: 'desc' }, { column: 'entry_id', order: 'desc' }]),
+    db('project_photos as pp')
+      .join('project_entries as pe', 'pe.entry_id', 'pp.entry_id')
+      .leftJoin('project_review_status as prs', 'prs.photo_id', 'pp.photo_id')
+      .select('pp.photo_id', 'pp.entry_id', 'pp.photo_name', 'pp.all_consent_recorded', 'prs.review_status')
+      .orderBy('pp.photo_id'),
+    db('photo_consent as pc')
+      .join('photo_people as person', 'person.person_id', 'pc.person_id')
+      .select(
+        'pc.consent_id',
+        'pc.photo_id',
+        'pc.person_id',
+        'pc.consent_given_by',
+        'pc.consent_date',
+        'pc.guardian_name',
+        'person.person_first_name',
+        'person.person_last_name'
+      )
+      .orderBy([{ column: 'pc.photo_id' }, { column: 'pc.consent_id' }]),
+    db('photo_people')
+      .select('person_id', 'person_first_name', 'person_last_name')
+      .orderBy([{ column: 'person_last_name' }, { column: 'person_first_name' }]),
+    db('pillars').select('pillar_id', 'pillar_name').orderBy('pillar_id'),
+    siteContentStore.readSiteContent(),
+  ]);
+
+  const availableProjectIds = new Set(getAvailableProjectIds(siteContent));
+  const projectsById = new Map(projectRows.map((row) => [Number(row.project_id), {
+    projectId: Number(row.project_id),
+    projectName: row.project_name,
+    projectDescription: row.project_description,
+    pillarId: Number(row.pillar_id),
+    pillarName: row.pillar_name,
+    availableForPublish: availableProjectIds.has(Number(row.project_id)),
+    entries: [],
+  }]));
+  const entriesById = new Map();
+  entryRows.forEach((row) => {
+    const project = projectsById.get(Number(row.project_id));
+    if (!project) throw new Error(`Project entry ${row.entry_id} references a missing project.`);
+    const entry = {
+      entryId: Number(row.entry_id),
+      entryTimestamp: row.entry_timestamp,
+      entryType: row.entry_type,
+      locationGps: row.location_gps,
+      peopleServed: nullableNumber(row.people_served, 'people-served value'),
+      employees: nullableNumber(row.employees, 'employee count'),
+      hours: nullableNumber(row.hours, 'hours value'),
+      monthlyRevenue: nullableNumber(row.monthly_revenue, 'monthly revenue'),
+      note: row.note,
+      photos: [],
+    };
+    project.entries.push(entry);
+    entriesById.set(entry.entryId, entry);
+  });
+
+  const photosById = new Map();
+  photoRows.forEach((row) => {
+    const entry = entriesById.get(Number(row.entry_id));
+    if (!entry) throw new Error(`Project photo ${row.photo_id} references a missing entry.`);
+    const photo = {
+      photoId: Number(row.photo_id),
+      allConsentRecorded: row.all_consent_recorded === true,
+      reviewStatus: typeof row.review_status === 'string' && row.review_status.trim()
+        ? row.review_status.trim()
+        : 'Pending',
+      hasLocalImage: !!resolveLocalProjectPhotoPath(row.photo_name, 'admin review', row.photo_id),
+      consentRecords: [],
+    };
+    entry.photos.push(photo);
+    photosById.set(photo.photoId, photo);
+  });
+
+  consentRows.forEach((row) => {
+    const photo = photosById.get(Number(row.photo_id));
+    if (!photo) throw new Error(`Photo consent ${row.consent_id} references a missing photo.`);
+    const personName = [row.person_first_name, row.person_last_name].filter(Boolean).join(' ').trim();
+    photo.consentRecords.push({
+      consentId: Number(row.consent_id),
+      personId: Number(row.person_id),
+      personName,
+      consentGivenBy: row.consent_given_by,
+      consentDate: row.consent_date ? String(row.consent_date).slice(0, 10) : null,
+      guardianName: row.guardian_name,
+    });
+  });
+
+  return {
+    projects: [...projectsById.values()],
+    pillars: pillars.map((row) => ({ pillarId: Number(row.pillar_id), pillarName: row.pillar_name })),
+    people: peopleRows.map((row) => ({
+      personId: Number(row.person_id),
+      personName: [row.person_first_name, row.person_last_name].filter(Boolean).join(' ').trim() || `Person ${row.person_id}`,
+    })),
+    availableProjectIds: [...availableProjectIds].sort((a, b) => a - b),
+  };
+}
+app.get('/project-photos/:projectId/:photoId', asyncRoute(async (req, res) => {
+  const projectId = Number(req.params.projectId);
+  const photoId = Number(req.params.photoId);
+  if (!Number.isSafeInteger(projectId) || projectId < 1 || !Number.isSafeInteger(photoId) || photoId < 1) {
+    return res.sendStatus(404);
+  }
+
+  const siteContent = await siteContentStore.readSiteContent();
+  if (!getPublishedProjectIds(siteContent).includes(projectId) ||
+      !getAvailableProjectIds(siteContent).includes(projectId)) return res.sendStatus(404);
+
+  const photo = await db('project_photos as pp')
+    .join('project_entries as pe', 'pe.entry_id', 'pp.entry_id')
+    .join('project_review_status as prs', 'prs.photo_id', 'pp.photo_id')
+    .where('pp.photo_id', photoId)
+    .where('pe.project_id', projectId)
+    .where('pp.all_consent_recorded', true)
+    .whereRaw("LOWER(BTRIM(prs.review_status)) = 'approved'")
+    .first('pp.photo_name');
+  if (!photo) return res.sendStatus(404);
+
+  const photoPath = resolveLocalProjectPhotoPath(photo.photo_name, projectId, photoId);
+  if (!photoPath) return res.sendStatus(404);
+  res.sendFile(photoPath);
+}));
+
+app.use((req, res, next) => {
+  let pathname = req.path;
+  let fullyDecoded = false;
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    try {
+      const decodedPathname = decodeURIComponent(pathname);
+      if (decodedPathname === pathname) {
+        fullyDecoded = true;
+        break;
+      }
+      pathname = decodedPathname;
+    } catch (error) {
+      return res.sendStatus(400);
+    }
+  }
+  if (!fullyDecoded) return res.sendStatus(400);
+  if (pathname.split('/').some((segment) => segment.toLowerCase() === 'sample-photos')) {
+    return res.sendStatus(404);
+  }
+  next();
+});
 app.use(express.static(path.join(__dirname, 'public')));
+
+async function loadAccountabilityData() {
+  const funding = await db('funding').count({ fundingCount: 'funding_id' }).first();
+  const fundingCount = nullableNumber(funding.fundingCount, 'funding count');
+  if (!Number.isSafeInteger(fundingCount) || fundingCount < 0) {
+    throw new Error('The database returned an invalid funding count.');
+  }
+  const allocations = await db('project_funding as pf')
+    .join('projects as p', 'p.project_id', 'pf.project_id')
+    .select('p.project_id', 'p.project_name', 'p.project_description', 'pf.funding_id', { amountAllocated: 'pf.amount_allocated' })
+    .orderBy('p.project_name');
+  const documents = await db('accountability_documents')
+    .select('document_id', 'document_title', 'document_type', 'fiscal_year', 'published_date', 'public_url')
+    .whereNotNull('public_url')
+    .orderBy([{ column: 'fiscal_year', order: 'desc' }, { column: 'published_date', order: 'desc' }]);
+
+  return {
+    fundingCount,
+    allocations: allocations.map((allocation) => ({
+      projectId: Number(allocation.project_id),
+      projectName: allocation.project_name,
+      projectDescription: allocation.project_description,
+      amountAllocated: nullableNumber(allocation.amountAllocated, 'project allocation'),
+      fundingId: Number(allocation.funding_id),
+    })),
+    documents: documents.map((document) => ({
+      documentId: Number(document.document_id),
+      title: document.document_title,
+      type: document.document_type,
+      fiscalYear: document.fiscal_year,
+      publishedDate: document.published_date,
+      publicUrl: document.public_url,
+    })),
+  };
+}
+
+app.get('/api/site-projects', requireStaff, requireStaffRole(['Admin', 'Editor', 'Viewer', 'Boss']), asyncRoute(async (req, res) => {
+  const [projects, siteContent] = await Promise.all([
+    loadProjectCatalog(),
+    siteContentStore.readSiteContent(),
+  ]);
+  const availableProjectIds = new Set(getAvailableProjectIds(siteContent));
+  res.json({
+    projects: projects.map((project) => ({
+      ...project,
+      availableForPublish: availableProjectIds.has(project.projectId),
+    })),
+  });
+}));
+
+app.get('/api/admin/project-workspace', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  res.json(await loadAdminProjectWorkspace());
+}));
+
+app.patch('/api/admin/projects/:projectId', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
+  const projectId = positiveId(req.params.projectId, 'Project ID');
+  if (!isContentObject(req.body)) return res.status(400).json({ error: 'Project data must be a JSON object.' });
+  const projectName = nullableRequestText(req.body.projectName, 'Project name', 200, false);
+  if (!projectName) return res.status(400).json({ error: 'Project name is required.' });
+  const pillarId = positiveId(req.body.pillarId, 'Pillar ID');
+  const projectUpdate = { project_name: projectName, pillar_id: pillarId };
+  if (Object.prototype.hasOwnProperty.call(req.body, 'projectDescription')) {
+    projectUpdate.project_description = nullableRequestText(req.body.projectDescription, 'Project description', 500, true);
+  }
+  const pillar = await db('pillars').where('pillar_id', pillarId).first('pillar_id');
+  if (!pillar) return res.status(400).json({ error: 'The selected pillar does not exist.' });
+
+  const [updated] = await db('projects')
+    .where('project_id', projectId)
+    .update(projectUpdate)
+    .returning(['project_id', 'project_name', 'project_description', 'pillar_id']);
+  if (!updated) return res.status(404).json({ error: 'Project not found.' });
+  res.json({
+    projectId: Number(updated.project_id),
+    projectName: updated.project_name,
+    projectDescription: updated.project_description,
+    pillarId: Number(updated.pillar_id),
+  });
+}));
+
+app.patch('/api/admin/projects/:projectId/workspace', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
+  const projectId = positiveId(req.params.projectId, 'Project ID');
+  if (!isContentObject(req.body)) return res.status(400).json({ error: 'Project data must be a JSON object.' });
+  const projectName = nullableRequestText(req.body.projectName, 'Project name', 200, false);
+  if (!projectName) return res.status(400).json({ error: 'Project name is required.' });
+  const pillarId = positiveId(req.body.pillarId, 'Pillar ID');
+  if (!Object.prototype.hasOwnProperty.call(req.body, 'projectDescription')) {
+    return res.status(400).json({ error: 'Project description must be provided.' });
+  }
+  const projectDescription = nullableRequestText(req.body.projectDescription, 'Project description', 500, true);
+  if (!Array.isArray(req.body.entries)) {
+    return res.status(400).json({ error: 'Project entries must be provided as a list.' });
+  }
+  const entries = req.body.entries.map((entry) => ({
+    entryId: positiveId(entry && entry.entryId, 'Entry ID'),
+    update: projectEntryInput(entry),
+  }));
+  const entryIds = entries.map((entry) => entry.entryId);
+  if (new Set(entryIds).size !== entryIds.length) {
+    return res.status(400).json({ error: 'Project entries must not contain duplicate IDs.' });
+  }
+
+  await db.transaction(async (trx) => {
+    const project = await trx('projects').where('project_id', projectId).first('project_id');
+    if (!project) throw errorWithStatus('Project not found.', 404);
+    const pillar = await trx('pillars').where('pillar_id', pillarId).first('pillar_id');
+    if (!pillar) throw errorWithStatus('The selected pillar does not exist.', 400);
+
+    const existingEntryIds = (await trx('project_entries')
+      .where('project_id', projectId)
+      .select('entry_id'))
+      .map((entry) => Number(entry.entry_id));
+    const requestedEntryIds = new Set(entryIds);
+    if (existingEntryIds.length !== entryIds.length ||
+        existingEntryIds.some((entryId) => !requestedEntryIds.has(entryId))) {
+      throw errorWithStatus('The project entries changed. Refresh the workspace and try again.', 409);
+    }
+
+    await trx('projects')
+      .where('project_id', projectId)
+      .update({
+        project_name: projectName,
+        project_description: projectDescription,
+        pillar_id: pillarId,
+      });
+    for (const entry of entries) {
+      await trx('project_entries')
+        .where({ project_id: projectId, entry_id: entry.entryId })
+        .update(entry.update);
+    }
+  });
+
+  res.json({ projectId, projectName, projectDescription, pillarId, entriesSaved: entries.length });
+}));
+
+app.patch('/api/admin/projects/:projectId/availability', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
+  const projectId = positiveId(req.params.projectId, 'Project ID');
+  if (!isContentObject(req.body) || typeof req.body.available !== 'boolean') {
+    return res.status(400).json({ error: 'Availability must be provided as a boolean.' });
+  }
+  const project = await db('projects').where('project_id', projectId).first('project_id');
+  if (!project) return res.status(404).json({ error: 'Project not found.' });
+
+  const availableProjectIds = await siteContentStore.updateSiteContent((content) => {
+    const ids = new Set(getAvailableProjectIds(content));
+    if (req.body.available) ids.add(projectId);
+    else ids.delete(projectId);
+    content.availableProjectIds = [...ids].sort((a, b) => a - b);
+    return content.availableProjectIds;
+  });
+  res.json({ projectId, availableForPublish: req.body.available, availableProjectIds });
+}));
+
+app.patch('/api/admin/project-entries/:entryId', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
+  const entryId = positiveId(req.params.entryId, 'Entry ID');
+  const update = projectEntryInput(req.body);
+  const [updated] = await db('project_entries')
+    .where('entry_id', entryId)
+    .update(update)
+    .returning('entry_id');
+  if (!updated) return res.status(404).json({ error: 'Project entry not found.' });
+  res.json({ entryId: Number(updated.entry_id) });
+}));
+
+async function invalidatePhotoConsentReview(trx, photoId) {
+  await trx('project_photos')
+    .where('photo_id', photoId)
+    .update({ all_consent_recorded: false });
+  await trx('project_review_status')
+    .where('photo_id', photoId)
+    .whereRaw("LOWER(BTRIM(review_status)) = 'approved'")
+    .update({ review_status: 'Pending' });
+}
+
+app.patch('/api/admin/photos/:photoId/consent-summary', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
+  const photoId = positiveId(req.params.photoId, 'Photo ID');
+  if (!isContentObject(req.body) || typeof req.body.allConsentRecorded !== 'boolean') {
+    return res.status(400).json({ error: 'Consent status must be provided as a boolean.' });
+  }
+
+  const updated = await db.transaction(async (trx) => {
+    const photo = await trx('project_photos').where('photo_id', photoId).first('photo_id');
+    if (!photo) throw errorWithStatus('Project photo not found.', 404);
+    await trx('project_photos')
+      .where('photo_id', photoId)
+      .update({ all_consent_recorded: req.body.allConsentRecorded });
+    if (!req.body.allConsentRecorded) {
+      await trx('project_review_status')
+        .where('photo_id', photoId)
+        .whereRaw("LOWER(BTRIM(review_status)) = 'approved'")
+        .update({ review_status: 'Pending' });
+    }
+    return req.body.allConsentRecorded;
+  });
+  res.json({ photoId, allConsentRecorded: updated });
+}));
+
+app.post('/api/admin/photos/:photoId/consents', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
+  const photoId = positiveId(req.params.photoId, 'Photo ID');
+  const personId = positiveId(req.body && req.body.personId, 'Person ID');
+  const consent = consentInput(req.body, true);
+
+  const result = await db.transaction(async (trx) => {
+    const photo = await trx('project_photos').where('photo_id', photoId).forUpdate().first('photo_id');
+    if (!photo) throw errorWithStatus('Project photo not found.', 404);
+    const person = await trx('photo_people').where('person_id', personId).first('person_id');
+    if (!person) throw errorWithStatus('Person not found in the photo registry.', 404);
+    const duplicate = await trx('photo_consent')
+      .where({ photo_id: photoId, person_id: personId })
+      .first('consent_id');
+    if (duplicate) throw errorWithStatus('This person already has a consent record for the photo.', 409);
+
+    const [created] = await trx('photo_consent')
+      .insert({ photo_id: photoId, person_id: personId, ...consent })
+      .returning('consent_id');
+    await invalidatePhotoConsentReview(trx, photoId);
+    return Number(created.consent_id);
+  });
+  res.status(201).json({ photoId, consentId: result });
+}));
+
+app.patch('/api/admin/photos/:photoId/consents/:consentId', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
+  const photoId = positiveId(req.params.photoId, 'Photo ID');
+  const consentId = positiveId(req.params.consentId, 'Consent ID');
+  const consent = consentInput(req.body, false);
+
+  const updated = await db.transaction(async (trx) => {
+    const record = await trx('photo_consent')
+      .where({ consent_id: consentId, photo_id: photoId })
+      .first('consent_id');
+    if (!record) throw errorWithStatus('Photo consent record not found.', 404);
+    await trx('photo_consent').where('consent_id', consentId).update(consent);
+    await invalidatePhotoConsentReview(trx, photoId);
+    return consentId;
+  });
+  res.json({ photoId, consentId: updated });
+}));
+
+app.delete('/api/admin/photos/:photoId/consents/:consentId', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
+  const photoId = positiveId(req.params.photoId, 'Photo ID');
+  const consentId = positiveId(req.params.consentId, 'Consent ID');
+  await db.transaction(async (trx) => {
+    const record = await trx('photo_consent')
+      .where({ consent_id: consentId, photo_id: photoId })
+      .first('consent_id');
+    if (!record) throw errorWithStatus('Photo consent record not found.', 404);
+    await trx('photo_consent').where('consent_id', consentId).del();
+    await invalidatePhotoConsentReview(trx, photoId);
+  });
+  res.json({ photoId, consentId, deleted: true });
+}));
+
+app.get('/api/admin/photos/:photoId/image', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
+  const photoId = Number(req.params.photoId);
+  if (!Number.isSafeInteger(photoId) || photoId < 1) return res.sendStatus(404);
+
+  const photo = await db('project_photos')
+    .where('photo_id', photoId)
+    .first('photo_name');
+  if (!photo) return res.sendStatus(404);
+
+  const photoPath = resolveLocalProjectPhotoPath(photo.photo_name, 'admin review', photoId);
+  if (!photoPath) return res.sendStatus(404);
+  res.set('Cache-Control', 'private, no-store');
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.sendFile(photoPath);
+}));
+
+app.post('/api/admin/photos/:photoId/review', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
+  const photoId = Number(req.params.photoId);
+  if (!Number.isSafeInteger(photoId) || photoId < 1) {
+    return res.status(400).json({ error: 'A valid photo ID is required.' });
+  }
+  const { status } = req.body || {};
+  if (!['Approved', 'Rejected', 'Pending'].includes(status)) {
+    return res.status(400).json({ error: 'Review status must be Approved, Rejected, or Pending.' });
+  }
+
+  const photo = await db('project_photos')
+    .where('photo_id', photoId)
+    .first('all_consent_recorded', 'photo_name');
+  if (!photo) return res.status(404).json({ error: 'Project photo not found.' });
+  if (status === 'Approved') {
+    if (photo.all_consent_recorded !== true) {
+      return res.status(409).json({ error: 'Consent must be recorded before approving this photo.' });
+    }
+    if (!resolveLocalProjectPhotoPath(photo.photo_name, 'admin review', photoId)) {
+      return res.status(409).json({ error: 'The local image must be available before approving this photo.' });
+    }
+  }
+
+  await db('project_review_status')
+    .insert({ photo_id: photoId, review_status: status })
+    .onConflict('photo_id')
+    .merge({ review_status: status });
+  res.json({ photoId, reviewStatus: status });
+}));
+
+app.post('/api/site-content/:pageKey/draft', requireStaff, requireStaffRole(['Admin', 'Editor', 'Boss']), validatePageKey, asyncRoute(async (req, res) => {
+  const { draft } = req.body || {};
+  if (!isContentObject(draft)) {
+    return res.status(400).json({ error: 'Draft content must be a JSON object.' });
+  }
+
+  const savedDraft = await siteContentStore.updateSiteContent((content) => {
+    content.drafts[req.params.pageKey] = draft;
+    content.hasDraft[req.params.pageKey] = true;
+    return content.drafts[req.params.pageKey];
+  });
+  res.json({ draft: savedDraft });
+}));
+
+app.post('/api/site-content/:pageKey/publish', requireStaff, requireStaffRole(['Admin', 'Boss']), validatePageKey, asyncRoute(async (req, res) => {
+  const by = String(req.session.staff.name || req.session.staff.email || req.session.staff.username).slice(0, 100);
+
+  if (req.params.pageKey === 'work') {
+    const siteContent = await siteContentStore.readSiteContent();
+    if (siteContent.hasDraft.work && siteContent.drafts.work) {
+      const requestedIds = siteContent.drafts.work.featuredProjectIds;
+      if (!Array.isArray(requestedIds)) {
+        return res.status(400).json({ error: 'The project publication draft must include a project ID list.' });
+      }
+      const availableProjectIds = new Set(getAvailableProjectIds(siteContent));
+      const projectCatalog = await loadProjectCatalog();
+      const existingProjectIds = new Set(projectCatalog.map((project) => project.projectId));
+      const invalidSelection = requestedIds.some((value) => {
+        const projectId = Number(value);
+        return !Number.isSafeInteger(projectId) || projectId < 1 ||
+          !availableProjectIds.has(projectId) || !existingProjectIds.has(projectId);
+      });
+      if (invalidSelection) {
+        return res.status(409).json({ error: 'A project is unavailable or no longer exists. Remove it from the publication draft before approving.' });
+      }
+    }
+  }
+
+  const result = await siteContentStore.updateSiteContent((content) => {
+    if (!content.hasDraft[req.params.pageKey] || !content.drafts[req.params.pageKey]) {
+      throw errorWithStatus('There is no saved draft to publish.', 409);
+    }
+
+    content.versionHistory[req.params.pageKey] ||= [];
+    content.versionHistory[req.params.pageKey].unshift({
+      ts: formatTimestamp(),
+      by,
+      note: `Published update to ${req.params.pageKey}`,
+      data: JSON.parse(JSON.stringify(content.live[req.params.pageKey])),
+    });
+    content.live[req.params.pageKey] = content.drafts[req.params.pageKey];
+    delete content.drafts[req.params.pageKey];
+    content.hasDraft[req.params.pageKey] = false;
+
+    return {
+      live: content.live[req.params.pageKey],
+      versionHistory: content.versionHistory[req.params.pageKey],
+    };
+  });
+  res.json(result);
+}));
+
+app.post('/api/site-content/:pageKey/restore', requireStaff, requireStaffRole(['Admin', 'Boss']), validatePageKey, asyncRoute(async (req, res) => {
+  const { index } = req.body || {};
+  if (!Number.isInteger(index) || index < 0) {
+    return res.status(400).json({ error: 'A valid version index is required.' });
+  }
+
+  const result = await siteContentStore.updateSiteContent((content) => {
+    const history = content.versionHistory[req.params.pageKey] || [];
+    const snapshot = history[index];
+    if (!snapshot) throw errorWithStatus('That version was not found.', 404);
+
+    history.unshift({
+      ts: formatTimestamp(),
+      by: String(req.session.staff.name || req.session.staff.email || req.session.staff.username).slice(0, 100),
+      note: `Restored ${req.params.pageKey} to a previous version`,
+      data: JSON.parse(JSON.stringify(content.live[req.params.pageKey])),
+    });
+    content.live[req.params.pageKey] = JSON.parse(JSON.stringify(snapshot.data));
+    delete content.drafts[req.params.pageKey];
+    content.hasDraft[req.params.pageKey] = false;
+
+    return {
+      live: content.live[req.params.pageKey],
+      versionHistory: history,
+    };
+  });
+  res.json(result);
+}));
 
 const cognitoRegion = process.env.COGNITO_REGION || process.env.AWS_REGION;
 const cognitoClientId = process.env.COGNITO_CLIENT_ID;
 const cognitoClientSecret = process.env.COGNITO_CLIENT_SECRET;
 const cognito = cognitoRegion ? new CognitoIdentityProviderClient({ region: cognitoRegion }) : null;
+let cognitoJwtVerifier;
+const cognitoChallenges = ['EMAIL_OTP', 'EMAIL_MFA', 'SMS_MFA', 'SOFTWARE_TOKEN_MFA', 'NEW_PASSWORD_REQUIRED'];
+const cognitoMfaChallenges = ['EMAIL_OTP', 'EMAIL_MFA', 'SMS_MFA', 'SOFTWARE_TOKEN_MFA'];
+
+function getCognitoJwtVerifier() {
+  const userPoolId = process.env.COGNITO_USER_POOL_ID;
+  if (!cognitoRegion || !cognitoClientId || !userPoolId) return null;
+  if (!cognitoJwtVerifier) {
+    cognitoJwtVerifier = CognitoJwtVerifier.create({
+      userPoolId,
+      tokenUse: 'id',
+      clientId: cognitoClientId,
+    });
+  }
+  return cognitoJwtVerifier;
+}
 
 function cognitoSecretHash(username) {
   if (!cognitoClientSecret) return undefined;
   return crypto.createHmac('sha256', cognitoClientSecret).update(`${username}${cognitoClientId}`).digest('base64');
 }
 
-async function requireStaff(req, res, next) {
+function requireStaff(req, res, next) {
   if (!req.session.staff) {
     if (req.path.startsWith('/api/')) return res.status(401).json({ error: 'Please sign in to continue.' });
     return res.redirect(`/login?next=${encodeURIComponent(req.originalUrl)}`);
   }
-  const userPoolId = getStaffPoolId(res);
-  if (!userPoolId) return;
-  try {
-    const user = await cognito.send(new AdminGetUserCommand({
-      UserPoolId: userPoolId,
-      Username: req.session.staff.username,
-    }));
-    if (!user.Enabled) {
-      req.session.destroy(() => {});
-      if (req.path.startsWith('/api/')) return res.status(401).json({ error: 'This staff account is disabled.' });
-      return res.redirect('/login');
-    }
-    const groups = await getUserGroups(userPoolId, req.session.staff.username);
-    const role = getRoleFromGroups(groups);
-    req.session.staff.role = role[0].toUpperCase() + role.slice(1);
-    return next();
-  } catch (error) {
-    if (error.name === 'UserNotFoundException') {
-      req.session.destroy(() => {});
-      if (req.path.startsWith('/api/')) return res.status(401).json({ error: 'This staff account no longer exists.' });
-      return res.redirect('/login');
-    }
-    console.error('Cognito staff authorization failed:', error.name);
-    if (req.path.startsWith('/api/')) return res.status(503).json({ error: 'Unable to verify staff access right now.' });
-    return res.status(503).send('Unable to verify staff access right now. Please try again shortly.');
-  }
+  next();
 }
 
 function requireBoss(req, res, next) {
@@ -115,10 +1018,9 @@ app.post('/auth/login', limitAuthAttempts, async (req, res) => {
     return res.status(400).json({ error: 'Enter your staff email and password.' });
   }
   try {
-    const result = await cognito.send(new AdminInitiateAuthCommand({
-      UserPoolId: process.env.COGNITO_USER_POOL_ID,
+    const result = await cognito.send(new InitiateAuthCommand({
       ClientId: cognitoClientId,
-      AuthFlow: 'ADMIN_USER_PASSWORD_AUTH',
+      AuthFlow: 'USER_PASSWORD_AUTH',
       AuthParameters: {
         USERNAME: email,
         PASSWORD: password,
@@ -126,17 +1028,54 @@ app.post('/auth/login', limitAuthAttempts, async (req, res) => {
       },
     }));
     if (result.ChallengeName) {
+      if (!cognitoChallenges.includes(result.ChallengeName)) {
+        return res.status(409).json({
+          error: `Cognito requested an unsupported sign-in challenge (${result.ChallengeName}).`,
+        });
+      }
       req.session.cognitoChallenge = {
         name: result.ChallengeName,
         session: result.Session,
-        username: result.ChallengeParameters?.USER_ID_FOR_SRP || email,
+        username: result.ChallengeParameters?.USERNAME ||
+          result.ChallengeParameters?.USER_ID_FOR_SRP || email,
       };
       return res.json({ challenge: result.ChallengeName });
     }
-    return finishCognitoLogin(req, res, result.AuthenticationResult);
+    return await finishCognitoLogin(req, res, result.AuthenticationResult);
   } catch (error) {
-    console.error('Cognito sign-in failed:', error.name);
-    return res.status(401).json({ error: 'Sign-in failed. Check your credentials and try again.' });
+    console.error('Cognito sign-in failed:', {
+      name: error.name,
+      statusCode: error.$metadata?.httpStatusCode,
+    });
+    if (['CredentialsProviderError', 'TokenProviderError'].includes(error.name)) {
+      return res.status(503).json({
+        error: 'Cognito user sign-in unexpectedly requested AWS credentials. Confirm the hosted app is running the public USER_PASSWORD_AUTH flow.',
+      });
+    }
+    if (['NotAuthorizedException', 'UserNotFoundException'].includes(error.name)) {
+      return res.status(401).json({
+        error: 'Cognito could not authenticate these credentials. Verify the email and password; if they are correct, check the configured pool and app-client secret.',
+      });
+    }
+    if (error.name === 'UserNotConfirmedException') {
+      return res.status(401).json({ error: 'This Cognito account is not confirmed yet. Ask the Boss to check its account status.' });
+    }
+    if (error.name === 'PasswordResetRequiredException') {
+      return res.status(401).json({ error: 'Cognito requires a password reset for this account before sign-in.' });
+    }
+    if (error.name === 'AccessDeniedException') {
+      return res.status(503).json({ error: 'Cognito rejected the user sign-in request. Check the user-pool app-client settings.' });
+    }
+    if (error.name === 'ResourceNotFoundException') {
+      return res.status(503).json({ error: 'Cognito could not find the configured user pool or app client. Check their IDs and region.' });
+    }
+    if (['InvalidParameterException', 'OperationNotAllowedException'].includes(error.name)) {
+      return res.status(503).json({ error: 'Enable USER_PASSWORD_AUTH for this Cognito app client and retry.' });
+    }
+    if (error.name === 'TooManyRequestsException') {
+      return res.status(429).json({ error: 'Cognito is rate-limiting sign-in attempts. Wait briefly, then try again.' });
+    }
+    return res.status(502).json({ error: 'Cognito could not start sign-in. Check the server log for the AWS error name, then retry.' });
   }
 });
 
@@ -145,11 +1084,11 @@ app.post('/auth/challenge', limitAuthAttempts, async (req, res) => {
   const pending = req.session.cognitoChallenge;
   const code = String(req.body.code || '').replace(/\s/g, '');
   const newPassword = String(req.body.newPassword || '');
-  if (!pending || !['EMAIL_OTP', 'EMAIL_MFA', 'NEW_PASSWORD_REQUIRED'].includes(pending.name)) {
+  if (!pending || !cognitoChallenges.includes(pending.name)) {
     return res.status(400).json({ error: 'Your sign-in challenge expired. Start again.' });
   }
-  if (['EMAIL_OTP', 'EMAIL_MFA'].includes(pending.name) && !/^\d{6}$/.test(code)) {
-    return res.status(400).json({ error: 'Enter the six-digit email code from Cognito.' });
+  if (cognitoMfaChallenges.includes(pending.name) && !/^\d{6}$/.test(code)) {
+    return res.status(400).json({ error: 'Enter the six-digit code from your MFA method.' });
   }
   if (pending.name === 'NEW_PASSWORD_REQUIRED' && (newPassword.length < 8 || newPassword.length > 1024)) {
     return res.status(400).json({ error: 'Choose a password with at least 8 characters.' });
@@ -159,30 +1098,91 @@ app.post('/auth/challenge', limitAuthAttempts, async (req, res) => {
     const secretHash = cognitoSecretHash(pending.username);
     if (secretHash) challengeResponses.SECRET_HASH = secretHash;
     if (pending.name === 'NEW_PASSWORD_REQUIRED') challengeResponses.NEW_PASSWORD = newPassword;
-    else challengeResponses[pending.name === 'EMAIL_MFA' ? 'EMAIL_MFA_CODE' : 'EMAIL_OTP_CODE'] = code;
-    const result = await cognito.send(new AdminRespondToAuthChallengeCommand({
-      UserPoolId: process.env.COGNITO_USER_POOL_ID,
+    else {
+      const codeResponseNames = {
+        EMAIL_OTP: 'EMAIL_OTP_CODE',
+        EMAIL_MFA: 'EMAIL_MFA_CODE',
+        SMS_MFA: 'SMS_MFA_CODE',
+        SOFTWARE_TOKEN_MFA: 'SOFTWARE_TOKEN_MFA_CODE',
+      };
+      challengeResponses[codeResponseNames[pending.name]] = code;
+    }
+    const result = await cognito.send(new RespondToAuthChallengeCommand({
       ClientId: cognitoClientId,
       ChallengeName: pending.name,
       Session: pending.session,
       ChallengeResponses: challengeResponses,
     }));
     if (result.ChallengeName) {
-      req.session.cognitoChallenge = { ...pending, name: result.ChallengeName, session: result.Session };
+      if (!cognitoChallenges.includes(result.ChallengeName)) {
+        delete req.session.cognitoChallenge;
+        return res.status(409).json({
+          error: `Cognito requested an unsupported follow-up challenge (${result.ChallengeName}).`,
+        });
+      }
+      req.session.cognitoChallenge = {
+        ...pending,
+        name: result.ChallengeName,
+        session: result.Session,
+        username: result.ChallengeParameters?.USERNAME || pending.username,
+      };
       return res.json({ challenge: result.ChallengeName });
     }
-    return finishCognitoLogin(req, res, result.AuthenticationResult);
+    return await finishCognitoLogin(req, res, result.AuthenticationResult);
   } catch (error) {
-    console.error('Cognito challenge failed:', error.name);
-    return res.status(401).json({ error: 'Cognito did not accept that response. Check it and try again.' });
+    console.error('Cognito challenge failed:', {
+      name: error.name,
+      statusCode: error.$metadata?.httpStatusCode,
+    });
+    if (['CredentialsProviderError', 'TokenProviderError'].includes(error.name)) {
+      return res.status(503).json({
+        error: 'Cognito user MFA unexpectedly requested AWS credentials. Confirm the hosted app is running the public user-auth flow.',
+      });
+    }
+    if (['CodeMismatchException', 'ExpiredCodeException'].includes(error.name)) {
+      return res.status(401).json({ error: 'That MFA code is invalid or expired. Check the latest code and try again.' });
+    }
+    if (error.name === 'NotAuthorizedException') {
+      return res.status(401).json({ error: 'Cognito rejected the MFA response. Restart sign-in and use the latest email code.' });
+    }
+    if (['ResourceNotFoundException', 'InvalidParameterException'].includes(error.name)) {
+      return res.status(503).json({ error: 'Cognito rejected the configured pool or MFA settings. Check the server Cognito configuration.' });
+    }
+    return res.status(502).json({ error: 'Cognito could not complete MFA. Check the server log for the AWS error name, then retry.' });
   }
 });
 
-function finishCognitoLogin(req, res, authentication) {
+async function finishCognitoLogin(req, res, authentication) {
   if (!authentication?.IdToken) return res.status(401).json({ error: 'Cognito did not complete sign-in.' });
-  const claims = JSON.parse(Buffer.from(authentication.IdToken.split('.')[1], 'base64url').toString('utf8'));
+  let verifier;
+  try {
+    verifier = getCognitoJwtVerifier();
+  } catch (error) {
+    console.error('Cognito ID token verifier configuration failed:', error.name);
+    return res.status(503).json({ error: 'Staff sign-in verification is misconfigured. Check the Cognito pool, client, and region settings.' });
+  }
+  if (!verifier) {
+    return res.status(503).json({ error: 'Staff sign-in verification is not configured. Set COGNITO_REGION, COGNITO_USER_POOL_ID, and COGNITO_CLIENT_ID.' });
+  }
+  let claims;
+  try {
+    claims = await verifier.verify(authentication.IdToken);
+  } catch (error) {
+    console.error('Cognito ID token verification failed:', error.name);
+    const invalidToken = String(error.name || '').startsWith('Jwt');
+    return res.status(invalidToken ? 401 : 503).json({
+      error: invalidToken
+        ? 'Cognito returned an invalid sign-in token. Restart sign-in and try again.'
+        : 'Unable to verify the Cognito sign-in right now. Please try again shortly.',
+    });
+  }
   const cognitoGroups = Array.isArray(claims['cognito:groups']) ? claims['cognito:groups'].map((group) => String(group).toLowerCase()) : [];
-  const role = ['boss', 'admin', 'editor', 'viewer'].find((candidate) => cognitoGroups.includes(candidate)) || 'viewer';
+  const role = getRoleFromGroups(cognitoGroups);
+  if (!role) {
+    return res.status(403).json({
+      error: 'MFA succeeded, but this Cognito account is not in an SRCA role group (viewer, editor, admin, or boss). Ask the Boss to assign a role in Cognito.',
+    });
+  }
   req.session.regenerate((error) => {
     if (error) return res.status(500).json({ error: 'Unable to start a secure session.' });
     req.session.staff = {
@@ -205,10 +1205,10 @@ app.post('/auth/logout', (req, res) => {
 });
 
 const staffRoles = ['viewer', 'editor', 'admin'];
-const staffRoleGroups = [...staffRoles, 'boss'];
+const staffRoleGroups = ['boss', 'admin', 'editor', 'viewer'];
 
 function getRoleFromGroups(groups) {
-  return staffRoleGroups.find((candidate) => groups.includes(candidate)) || 'viewer';
+  return staffRoleGroups.find((candidate) => groups.includes(candidate));
 }
 
 function getStaffPoolId(res) {
@@ -367,6 +1367,26 @@ app.patch('/api/admin/staff/:username', requireStaff, requireBoss, async (req, r
   }
 });
 
+app.use(asyncRoute(async (req, res, next) => {
+  const [staffCountResult, siteContent, siteProjects, accountabilityData] = await Promise.all([
+    db('staff').where('staff_role', 'Field Officer').count({ count: 'staff_id' }).first(),
+    siteContentStore.readSiteContent(),
+    loadSiteProjects(),
+    loadAccountabilityData(),
+  ]);
+  const fieldOfficerCount = Number(staffCountResult.count);
+
+  if (!Number.isSafeInteger(fieldOfficerCount) || fieldOfficerCount < 0) {
+    throw new Error('The Field Officer count returned an invalid value.');
+  }
+
+  res.locals.fieldOfficerCount = fieldOfficerCount;
+  res.locals.siteContent = siteContent;
+  res.locals.siteProjects = siteProjects;
+  res.locals.accountabilityData = accountabilityData;
+  next();
+}));
+
 const pageRoutes = [
   { path: '/', view: 'index', title: 'Home', mode: 'public', page: 'home' },
   { path: '/about', view: 'public/about', title: 'About', mode: 'public', page: 'about' },
@@ -395,13 +1415,48 @@ const pageRoutes = [
 
 pageRoutes.forEach(({ path: routePath, view, title, mode, page, bossOnly }) => {
   app.get(routePath, ...(mode === 'admin' ? [requireStaff, ...(bossOnly ? [requireBoss] : [])] : []), (req, res) => {
+    const featuredProjectIds = res.locals.siteContent.live.work.featuredProjectIds;
+    const availableProjectIds = new Set(getAvailableProjectIds(res.locals.siteContent));
+    const publishedProjectIds = new Set(
+      (Array.isArray(featuredProjectIds) ? featuredProjectIds : [])
+        .map(Number)
+        .filter((projectId) => Number.isSafeInteger(projectId) &&
+          availableProjectIds.has(projectId))
+    );
+    const publicProjects = res.locals.siteProjects.filter((project) => publishedProjectIds.has(project.projectId));
+    const publicAccountabilityData = {
+      ...res.locals.accountabilityData,
+      allocations: res.locals.accountabilityData.allocations.filter((allocation) => publishedProjectIds.has(allocation.projectId)),
+    };
     res.render(view, {
       title: `${title} | SRCA`,
       initialMode: mode,
       initialPage: page,
+      fieldOfficerCount: res.locals.fieldOfficerCount,
+      siteContentJson: serializeForHtml(getClientSiteContent(res.locals.siteContent)),
+      siteProjectsJson: serializeForHtml(publicProjects),
+      accountabilityDataJson: serializeForHtml(publicAccountabilityData),
       staffUser: req.session.staff || null,
     });
   });
+});
+
+app.get('/admin/photo-review', (req, res) => res.redirect('/admin/field-review'));
+
+app.use((error, req, res, next) => {
+  const statusCode = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+  console.error(`Request failed for ${req.method} ${req.path}:`, error.message);
+  if (req.path.startsWith('/api/')) {
+    const failureMessage = req.path.startsWith('/api/admin/')
+      ? req.method === 'GET' ? 'Unable to load admin project data.' : 'Unable to update admin project data.'
+      : req.method === 'POST' && req.path.startsWith('/api/site-content/')
+        ? 'Unable to save site content.'
+        : 'Unable to load site data.';
+    return res.status(statusCode).json({
+      error: statusCode >= 500 ? failureMessage : error.message,
+    });
+  }
+  res.status(statusCode).send('Unable to load site data.');
 });
 
 app.listen(port, () => {

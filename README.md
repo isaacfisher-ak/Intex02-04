@@ -9,7 +9,29 @@ styles are in `public/css/styles.css`. The original `index.html` remains
 unchanged as a reference template.
 
 1. Install dependencies with `npm install`.
-2. Create .env and add your PostgreSQL connection values.
+2. Copy `.env.example` to `.env` and set the PostgreSQL, Cognito, and session
+   values. The Cognito app client must allow `USER_PASSWORD_AUTH`; keep its
+   optional client secret server-side in `COGNITO_CLIENT_SECRET`. Normal staff
+   sign-in and MFA use Cognito user-pool authentication APIs and do not require
+   AWS IAM credentials.
+
+   AWS credentials are only needed for Boss staff-management features. For
+   local development of those features, install AWS CLI v2 if needed, configure
+   the profile named by `AWS_PROFILE` with
+   `aws configure sso --profile <profile-name>`, then run
+   `aws sso login --profile <profile-name>` before starting the app. You can
+   verify credentials with
+   `aws sts get-caller-identity --profile <profile-name>`. Merely setting
+   `AWS_PROFILE` does not create a profile or credentials.
+
+   On Elastic Beanstalk, do not set `AWS_PROFILE` or deploy the local `.env`.
+   Set the app's Cognito, database, and session variables in the environment's
+   software properties. If the Boss staff-management features are needed,
+   attach an IAM role as the environment's **EC2 instance profile** (not just
+   its EB service role). That role needs `ListUsers`, `AdminGetUser`,
+   `AdminListGroupsForUser`, `AdminCreateUser`, `AdminAddUserToGroup`,
+   `AdminRemoveUserFromGroup`, `AdminUpdateUserAttributes`,
+   `AdminDisableUser`, and `AdminEnableUser`.
 3. Start the server with `npm start`.
 4. Open `http://localhost:3000`.
 
@@ -18,10 +40,77 @@ listens on port 3000.
 
 The shared Knex connection is available as `req.app.locals.db` in Express
 routes. Set `DB_SSL=true` when your PostgreSQL provider requires SSL.
+The home-page staff headline counts rows in `staff` where `staff_role` is
+`Field Officer`; its location and established-year text are static.
 
 Public pages have their own routes (for example, `/businesses` and
 `/impact-map`). Admin routes are under `/admin`; visiting one while signed out
 shows the login page.
+
+The impact map uses Leaflet and plots published database projects using the GPS
+coordinates from each project's latest entry. Standard OpenStreetMap is the
+default base layer; the map control can switch to OpenTopoMap. Both layers need
+an internet connection and display their required attribution. They do not
+require API keys; follow each tile service's usage policy, and choose a hosted
+tile provider if the site needs higher or production-scale traffic.
+
+Editable public-page content, saved drafts, and version history are stored in
+`data/site-content.json`. EJS remains the page template; it receives the
+persisted content when rendering the app shell. The server needs write access
+to this file, and the hosting environment must preserve it across restarts.
+This file-based store is intended for a single-server prototype.
+
+Staff sign in through Cognito with the configured MFA challenge. The server
+verifies Cognito's ID-token signature and claims before creating an eight-hour
+session; Cognito groups named `viewer`, `editor`, `admin`, and `boss` determine
+the session role. Role or account changes take effect after the current session
+ends. Editors can save drafts but cannot publish; Admins and Bosses can edit
+and publish content and manage project records; Viewers are read-only. Only
+Bosses can manage staff accounts, and the Boss group must be assigned in
+Cognito. Cognito—not the PostgreSQL `staff` table—is the login directory, so a
+Cognito user does not need a matching `staff` row; they do need one of the
+listed Cognito role groups. Email, SMS, and authenticator-app MFA challenges
+are supported. Other demo data, such as CRM changes, is not persisted.
+
+Projects on the public Home, Our Work, Impact Map, and Businesses pages come
+from `Projects`, `Pillars`, and the latest `Project_Entries` row. The Businesses
+page shows published projects with `Pillar_ID` 3 (Job Creation). Projects do not
+appear publicly until site management includes them in a draft and an Admin
+publishes that selection. In Site Management → Our Work, an Editor or Admin
+can select projects in a draft; the published project IDs are stored in
+`data/site-content.json`, so the ERD does not need a publishing column. Public
+pages receive only published project summaries; notes, staff IDs, and consent
+records are not sent to the browser. Eligible public photos are referenced
+through validated local URLs. The Businesses page uses Job Creation projects
+because the ERD has no separate business-profile table; university opportunities
+show an empty state because the ERD has no matching table. Accountability data is read
+from the funding, project-funding, and accountability-document tables.
+
+Project cards sum the non-null people-served, employee, hours, and revenue
+values across all of a project's entries. The latest entry still supplies its
+date, type, and map location. Approved project photos are joined through
+entries and displayed one at a time with previous/next controls; a visitor can
+browse all eligible photos for a project. Photos are shown only when
+`All_Consent_Recorded` is true and `Project_Review_Status.Review_Status` is
+`Approved`. `Photo_Name`
+is reduced to a basename and resolved only within `public/sample-photos`;
+unsupported formats, missing files, and unsafe paths are omitted. The source folder is
+blocked from normal static serving; image requests recheck that the associated
+project remains published and the photo remains approved and consent-cleared.
+Project descriptions are maintained on the project record by Admins and shown
+as brief supporting text on public project views. In Admin Portal → Field Review,
+Admins and Bosses can edit project descriptions and entry records,
+mark projects available for publishing, review photos, and update individual
+consent records and each photo's consent summary. Changing consent resets an
+approved photo to Pending; approval requires verified consent and a valid local
+image. Project availability is persisted in `data/site-content.json` (not the
+ERD), while the Published Projects page remains the separate final decision on
+which available projects are public. Previously published projects default to
+available when this setting is first used.
+
+Project and photo-review endpoints require an authenticated Admin or Boss
+session. Staff-management endpoints and the Staff Accounts page require the
+Boss role.
 
 ERD
 View Database Schema [here](docs/erd.md)
