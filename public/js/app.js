@@ -21,25 +21,13 @@
              d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
     }
 
-    function logoSVG(dark = false, compact = false) {
-      const sz = compact ? 36 : 44;
-      const titleColor = dark ? '#FFFFFF' : '#0E4532';
-      const subColor = dark ? '#D5E4DD' : '#2B8A9C';
+    function renderLogo(dark = false, compact = false) {
+      const height = compact ? 38 : 48;
+      const darkSurface = dark ? 'background:#fff;padding:4px 8px;border-radius:4px;' : '';
       return `
-        <div class="flex items-center gap-2" style="user-select:none;">
-          <svg width="${sz}" height="${Math.round(sz * 0.88)}" viewBox="0 0 64 56" fill="none" aria-label="SRCA Logo">
-            <path d="M36 10V4M44 12L47 7M50 18L55 15M52 26H58M28 13L25 8" stroke="#D97706" stroke-width="2.6" stroke-linecap="round"/>
-            <path d="M27 29C27 22.9 31.9 18 38 18C44.1 18 49 22.9 49 29H27Z" fill="#D97706"/>
-            <path d="M12 42C8 30 12 14 27 8C28 20 23 32 14 41L12 42Z" fill="#34A853"/>
-            <path d="M13 41C16 30 21 20 26 11" stroke="#EBF4F0" stroke-width="1.8" stroke-linecap="round"/>
-            <path d="M8 44C18 34 31 31 44 37C50 40 55 39 58 37C54 45 44 49 32 46C22 43 15 44 8 48V44Z" fill="#2B8A9C"/>
-            <path d="M14 49C23 45 33 46 43 49C49 51 54 50 57 48" stroke="#1E6B7A" stroke-width="2.2" stroke-linecap="round"/>
-          </svg>
-          <div style="line-height:1.15;text-align:left;">
-            <div class="font-display font-bold" style="font-size:${compact ? 17 : 22}px;color:${titleColor};">SRCA</div>
-            <div style="font-size:10px;font-weight:600;color:${subColor};">Solomon Rise &amp; Care${compact ? '' : ' Association'}</div>
-          </div>
-        </div>
+        <img src="/images/SRCA-Leaf-Sun-%26-Wave-Logo.png"
+          alt="SRCA - Solomon Rise &amp; Care"
+          style="display:block;height:${height}px;width:auto;max-width:100%;object-fit:contain;${darkSurface}">
       `;
     }
 
@@ -830,7 +818,7 @@
       return `
         <header class="pub-header">
           <div class="pub-header-inner">
-            <button onclick="goPublic('home')" style="background:none;border:none;">${logoSVG(false, true)}</button>
+            <button onclick="goPublic('home')" style="background:none;border:none;">${renderLogo(false, true)}</button>
             <nav class="pub-nav" aria-label="Primary">
               ${PUBLIC_PAGES.map(([id, label]) => `<button onclick="goPublic('${id}')" class="pub-nav-btn ${p===id?'active':''}">${label}</button>`).join('')}
             </nav>
@@ -851,7 +839,7 @@
         <footer style="background:#0A3325;color:rgba(255,255,255,0.85);margin-top:48px;">
           <div class="container" style="padding:44px 20px;">
             <div class="grid grid-3">
-              <div>${logoSVG(true, false)}${renderParagraphs(state.live.contact.footerTagline, 'text-xs mt-3', 'color:#D5E4DD;max-width:300px;')}</div>
+              <div>${renderLogo(true, false)}${renderParagraphs(state.live.contact.footerTagline, 'text-xs mt-3', 'color:#D5E4DD;max-width:300px;')}</div>
               <div class="flex flex-col gap-2 text-sm">
                 <div class="font-display font-bold text-xs uppercase" style="color:#fff;">Explore</div>
                 <button onclick="goPublic('about')" style="background:none;border:none;color:#D5E4DD;text-align:left;">About SRCA</button>
@@ -1408,7 +1396,7 @@
           ${waveSVG('position:absolute;top:-10px;left:-20px;width:320px;opacity:0.5;pointer-events:none;')}
           ${waveSVG('position:absolute;bottom:-10px;right:-20px;width:320px;opacity:0.5;transform:rotate(180deg);pointer-events:none;')}
           <div style="position:relative;z-index:2;width:100%;max-width:420px;">
-            <div class="flex justify-center mb-6">${logoSVG(false, false)}</div>
+            <div class="flex justify-center mb-6">${renderLogo(false, false)}</div>
             <div class="card" style="padding:28px;box-shadow:var(--shadow-lg);">
               ${state.loginStep === 1 ? `
                 <div class="text-center mb-4">
@@ -1661,7 +1649,7 @@
       const isSiteEditor = state.adminPage.startsWith('edit-');
       const sidebarHTML = `
         <div style="padding:18px;border-bottom:1px solid rgba(255,255,255,0.12);" class="flex items-center justify-between">
-          ${logoSVG(true, true)}
+          ${renderLogo(true, true)}
           <button onclick="state.mobileSidebarOpen=false; render()" class="mobile-toggle" style="background:none;border:none;color:#fff;font-size:20px;">&times;</button>
         </div>
         <div class="admin-sidebar-scroll">
