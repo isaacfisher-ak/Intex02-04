@@ -433,7 +433,13 @@
       }
     }
     async function deletePhotoConsent(photoId, consentId) {
-      if (!window.confirm('Delete this individual consent record? The photo will need a fresh consent review.')) return;
+      const confirmed = await confirmAdminAction({
+        title: 'Delete consent record',
+        message: 'Delete this individual consent record? The photo will need a fresh consent review.',
+        confirmLabel: 'Delete record',
+        danger: true,
+      });
+      if (!confirmed) return;
       try {
         await requestProjectWorkspaceChange(`/api/admin/photos/${Number(photoId)}/consents/${Number(consentId)}`, 'DELETE', {});
         showToast('Consent record deleted; photo consent has been cleared.', 'success');
@@ -447,7 +453,14 @@
         showToast('Only Admins can update photo review status.', 'error');
         return;
       }
-      if (status === 'Approved' && !window.confirm('Approve this photo for public use once the project is published?')) return;
+      if (status === 'Approved') {
+        const confirmed = await confirmAdminAction({
+          title: 'Approve photo',
+          message: 'Approve this photo for public use once the project is published?',
+          confirmLabel: 'Approve photo',
+        });
+        if (!confirmed) return;
+      }
       try {
         const result = await requestProjectWorkspaceChange(`/api/admin/photos/${Number(photoId)}/review`, 'POST', { status });
         showToast(`Photo ${result.photoId} marked ${result.reviewStatus}.`, 'success');
@@ -737,11 +750,47 @@
       if (state.mode === 'admin' && state.adminPage === 'edit-work') loadProjectCatalog();
       if (state.mode === 'admin' && state.adminPage === 'field') loadProjectWorkspace();
     }
+    let pendingAdminConfirmation = null;
     function openModal(html) {
       document.getElementById('modal-panel').innerHTML = html;
       document.getElementById('modal-backdrop').classList.add('open');
     }
-    function closeModal() { document.getElementById('modal-backdrop').classList.remove('open'); }
+    function closeModal() {
+      const resolvePending = pendingAdminConfirmation;
+      pendingAdminConfirmation = null;
+      document.getElementById('modal-backdrop').classList.remove('open');
+      if (resolvePending) resolvePending(false);
+    }
+    function confirmAdminAction({ title, message, confirmLabel = 'Continue', danger = false }) {
+      return new Promise((resolve) => {
+        pendingAdminConfirmation = resolve;
+        openModal(`
+          <div class="modal-header">
+            <h3 class="font-display font-bold">${esc(title)}</h3>
+            <button type="button" class="admin-confirm-cancel" aria-label="Close" style="background:none;border:none;color:#fff;font-size:20px;">&times;</button>
+          </div>
+          <div class="modal-body">
+            <p style="margin:0;color:var(--slate);line-height:1.6;">${esc(message)}</p>
+            <div class="flex justify-end gap-2 mt-4">
+              <button type="button" class="btn btn-outline admin-confirm-cancel">Cancel</button>
+              <button type="button" class="btn ${danger ? 'btn-danger' : 'btn-primary'}" id="admin-confirm-accept">${esc(confirmLabel)}</button>
+            </div>
+          </div>
+        `);
+        const finish = (accepted) => {
+          if (!pendingAdminConfirmation) return;
+          const resolvePending = pendingAdminConfirmation;
+          pendingAdminConfirmation = null;
+          closeModal();
+          resolvePending(accepted);
+        };
+        document.querySelectorAll('.admin-confirm-cancel').forEach((button) => {
+          button.addEventListener('click', () => finish(false));
+        });
+        document.getElementById('admin-confirm-accept').addEventListener('click', () => finish(true));
+        document.getElementById('admin-confirm-accept').focus();
+      });
+    }
     function showToast(msg, type = 'success') {
       const bg = type === 'error' ? '#DC2626' : type === 'info' ? '#1F2937' : '#0E4532';
       const el = document.createElement('div');
@@ -2361,6 +2410,7 @@
                         </td>
                         <td class="text-right" style="white-space:nowrap;">
                           <button onclick="openAiReply('${r.id}')" class="btn btn-mint btn-sm">&#10024; AI Reply</button>
+                          ${isAdmin ? `<button onclick="deleteCrmInquiry(${r.inquiryId})" class="btn btn-danger btn-sm" style="margin-left:4px;">Delete</button>` : ''}
                         </td>
                       </tr>
                       ${isExp ? renderExpandedCrm(r, fullName, canEdit) : ''}
@@ -2431,6 +2481,27 @@
       if (state.expandedCrmIds.includes(id)) state.expandedCrmIds = state.expandedCrmIds.filter((x) => x !== id);
       else state.expandedCrmIds.push(id);
       render();
+    }
+    async function deleteCrmInquiry(inquiryId) {
+      const record = state.crmRecords.find((item) => Number(item.inquiryId) === Number(inquiryId));
+      if (!record || !isAdminRole()) return;
+      const name = `${record.firstName || ''} ${record.lastName || ''}`.trim() || record.email || `inquiry ${inquiryId}`;
+      const confirmed = await confirmAdminAction({
+        title: 'Delete CRM inquiry',
+        message: `Permanently delete the inquiry for ${name}? Related inquiry details will also be deleted.`,
+        confirmLabel: 'Delete inquiry',
+        danger: true,
+      });
+      if (!confirmed) return;
+      try {
+        await requestCrmChange(`/api/admin/crm/${Number(inquiryId)}`, 'DELETE', {});
+        state.crmRecords = state.crmRecords.filter((item) => Number(item.inquiryId) !== Number(inquiryId));
+        state.expandedCrmIds = state.expandedCrmIds.filter((id) => id !== record.id);
+        showToast('Inquiry deleted.', 'success');
+        render();
+      } catch (error) {
+        showToast(`Could not delete inquiry: ${error.message}`, 'error');
+      }
     }
     async function setCrmStatus(id, val) {
       const r = state.crmRecords.find((x) => x.id === id);
