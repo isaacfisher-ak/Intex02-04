@@ -149,7 +149,7 @@
           title: 'Dr.', firstName: 'Elena', lastName: 'Vance', email: 'e.vance@university.edu', phone: '+1 (801) 555-0192',
           organization: 'BYU Marriott School â€” Global Impact Lab', role: 'Faculty Director', university: 'Brigham Young University', program: 'IS Capstone',
           inquiryType: 'University', pillars: ['Basic Human Needs', 'Education'], supportTypes: ['Student Projects', 'Expertise'],
-          givingRange: 'N/A', country: 'United States', state: 'Utah', sourcePage: 'University Board â†’ Get Involved',
+          givingRange: 'N/A', country: 'United States', state: 'Utah', sourcePage: 'Get Involved',
           submittedAt: '2026-11-28 14:22 UTC', newsletterOptIn: true, consentToBeContacted: true,
           message: 'Interested in sponsoring 2 senior capstone teams for solar water pump telemetry and offline literacy tools in Malaita.',
           status: 'In conversation', overdue: false, staffOwner: 'Sarah Jenkins', lastResponseAt: '2026-11-30 16:05 UTC',
@@ -635,7 +635,7 @@
     const PUBLIC_PAGES = [
       ['home', 'Home'], ['about', 'About'], ['work', 'Our Work'], ['map', 'Impact Map'],
       ['businesses', 'Businesses'], ['accountability', 'Accountability'],
-      ['involved', 'Get Involved'], ['university', 'University Board'], ['contact', 'Contact'],
+      ['involved', 'Get Involved'], ['contact', 'Contact'],
     ];
 
     const PUBLIC_PATHS = {
@@ -646,7 +646,6 @@
       businesses: '/businesses',
       accountability: '/accountability',
       involved: '/get-involved',
-      university: '/university',
       contact: '/contact',
     };
     const ADMIN_PATHS = {
@@ -658,7 +657,6 @@
       'edit-businesses': '/admin/site/businesses',
       'edit-accountability': '/admin/site/accountability',
       'edit-involved': '/admin/site/get-involved',
-      'edit-university': '/admin/site/university',
       'edit-contact': '/admin/site/contact',
       field: '/admin/field-review',
       'ai-updates': '/admin/ai-donor-updates',
@@ -672,7 +670,6 @@
       businesses: 'Businesses',
       accountability: 'Accountability',
       involved: 'Get Involved',
-      university: 'University Project Board',
       contact: 'Contact',
       login: 'Staff Login',
       crm: 'CRM',
@@ -683,7 +680,6 @@
       'edit-businesses': 'Edit Businesses',
       'edit-accountability': 'Edit Accountability',
       'edit-involved': 'Edit Get Involved',
-      'edit-university': 'Edit University Board',
       'edit-contact': 'Edit Contact',
       field: 'Field Review',
       'ai-updates': 'AI Donor Updates',
@@ -804,7 +800,7 @@
     }
 
     // =========================================================================
-    // 4. PUBLIC SITE RENDERER (ALL 9 PAGES)
+    // 4. PUBLIC SITE RENDERER
     // =========================================================================
     function renderPublicShell() {
       const p = state.publicPage;
@@ -815,7 +811,6 @@
       else if (p === 'map') body = renderPubMap();
       else if (p === 'businesses') body = renderPubBusinesses();
       else if (p === 'accountability') body = renderPubAccountability();
-      else if (p === 'university') body = renderPubUniversity();
       else if (p === 'involved') body = renderPubInvolved();
       else if (p === 'contact') body = renderPubContact();
 
@@ -849,7 +844,6 @@
                 <button onclick="goPublic('about')" style="background:none;border:none;color:#D5E4DD;text-align:left;">About SRCA</button>
                 <button onclick="goPublic('work')" style="background:none;border:none;color:#D5E4DD;text-align:left;">Our Work</button>
                 <button onclick="goPublic('map')" style="background:none;border:none;color:#D5E4DD;text-align:left;">Impact Map</button>
-                <button onclick="goPublic('university')" style="background:none;border:none;color:#D5E4DD;text-align:left;">University Board</button>
               </div>
               <div class="flex flex-col gap-2 text-sm">
                 <div class="font-display font-bold text-xs uppercase" style="color:#fff;">Connect</div>
@@ -1260,15 +1254,6 @@
       `;
     }
 
-    function renderPubUniversity() {
-      return `
-        ${renderPubBanner('Student Innovation', 'University Project Board', 'University projects and capstone opportunities are not represented in the connected database schema.')}
-        <div class="container" style="padding-top:32px;">
-          <div class="card text-center text-muted">No university project records are available in the connected database.</div>
-        </div>
-      `;
-    }
-
     function renderPubInvolved() {
       const inv = state.live.involved;
       const sel = state.preselectedInquiryType;
@@ -1384,46 +1369,50 @@
       `;
     }
 
-    function submitPublicInquiry(e) {
+    async function submitPublicInquiry(e) {
       e.preventDefault();
       const pillars = Array.from(document.querySelectorAll('input[name="f-pillars"]:checked')).map((c) => c.value);
       const supportTypes = Array.from(document.querySelectorAll('input[name="f-support"]:checked')).map((c) => c.value);
       if (!pillars.length || !supportTypes.length) { showToast('Select at least one Pillar and one Support Type.', 'error'); return; }
-      const email = document.getElementById('f-email').value.trim();
-      const existing = state.crmRecords.find((r) => r.email.toLowerCase() === email.toLowerCase());
-      const id = 'INQ-' + (1001 + state.crmRecords.length);
-      const type = document.getElementById('f-type').value;
-      state.crmRecords.unshift({
-        id,
-        submitterId: existing ? existing.submitterId : 'SUB-' + (201 + state.crmRecords.length),
-        repeatSubmitter: !!existing,
-        title: document.getElementById('f-title').value,
-        firstName: document.getElementById('f-first').value.trim(),
-        lastName: document.getElementById('f-last').value.trim(),
-        email,
-        phone: document.getElementById('f-phone').value.trim() || 'â€”',
-        organization: document.getElementById('f-org').value.trim() || 'Individual',
-        role: document.getElementById('f-role').value.trim(),
-        university: document.getElementById('f-uni') ? document.getElementById('f-uni').value.trim() : '',
-        program: document.getElementById('f-prog') ? document.getElementById('f-prog').value.trim() : '',
-        inquiryType: type, pillars, supportTypes,
-        givingRange: document.getElementById('f-giving') ? document.getElementById('f-giving').value : 'N/A',
-        country: document.getElementById('f-country').value,
-        state: document.getElementById('f-state').value.trim(),
-        sourcePage: document.getElementById('f-source').value,
-        submittedAt: nowStamp(),
-        newsletterOptIn: document.getElementById('f-news').checked,
-        consentToBeContacted: true,
-        message: document.getElementById('f-msg').value.trim(),
-        status: 'New', overdue: false, staffOwner: 'Sarah Jenkins', lastResponseAt: 'Awaiting first reply',
-        staffNotes: existing ? `Matched repeat submitter (${existing.submitterId}).` : 'New public web inquiry.',
-        aiTriageValue: `AI Triaged (${type})`, aiSpamFlag: 'Clean (0.01)', aiSuggestedOwner: 'Sarah Jenkins', aiOverrideType: 'None',
-        aiOverrideLog: [`${nowStamp()} â€” Auto-triaged (${type})`],
-        additionalContacts: [],
-      });
-      state.expandedCrmIds = [id];
-      e.target.reset();
-      showToast(`Inquiry ${id} submitted and routed to CRM!`, 'success');
+      const form = e.currentTarget;
+      const submitButton = form.querySelector('button[type="submit"]');
+      if (submitButton.disabled) return;
+      submitButton.disabled = true;
+      try {
+        const response = await fetch('/api/public/inquiries', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            inquiryType: document.getElementById('f-type').value,
+            title: document.getElementById('f-title').value,
+            firstName: document.getElementById('f-first').value.trim(),
+            lastName: document.getElementById('f-last').value.trim(),
+            email: document.getElementById('f-email').value.trim(),
+            phone: document.getElementById('f-phone').value.trim(),
+            organization: document.getElementById('f-org').value.trim(),
+            role: document.getElementById('f-role').value.trim(),
+            university: document.getElementById('f-uni') ? document.getElementById('f-uni').value.trim() : '',
+            program: document.getElementById('f-prog') ? document.getElementById('f-prog').value.trim() : '',
+            country: document.getElementById('f-country').value,
+            state: document.getElementById('f-state').value.trim(),
+            givingRange: document.getElementById('f-giving') ? document.getElementById('f-giving').value : '',
+            pillars,
+            supportTypes,
+            sourcePage: document.getElementById('f-source').value,
+            message: document.getElementById('f-msg').value.trim(),
+            newsletterOptIn: document.getElementById('f-news').checked,
+            consentToBeContacted: document.getElementById('f-consent').checked,
+          }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `Request failed (${response.status}).`);
+        form.reset();
+        showToast(`Inquiry submitted. Reference #${result.inquiryId}.`, 'success');
+      } catch (error) {
+        showToast(`Could not submit inquiry: ${error.message}`, 'error');
+      } finally {
+        submitButton.disabled = false;
+      }
     }
 
     // =========================================================================
@@ -1683,8 +1672,7 @@
       ['edit-businesses', 'businesses', '5. Our Businesses'],
       ['edit-accountability', 'accountability', '6. Accountability'],
       ['edit-involved', 'involved', '7. Get Involved'],
-      ['edit-university', 'university', '8. University Board'],
-      ['edit-contact', 'contact', '9. Contact & Footer'],
+      ['edit-contact', 'contact', '8. Contact & Footer'],
     ];
 
     function renderAdminShell() {
@@ -1704,7 +1692,7 @@
           </button>
 
           <button onclick="state.editSiteExpanded=!state.editSiteExpanded; render()" class="side-btn">
-            <span>Site Content (9 Pages)</span>
+            <span>Site Content (8 Pages)</span>
             ${isAdminRole(role) && pendingDraftCount ? `<span class="badge" style="background:#D97706;color:#fff;" title="Drafts awaiting approval">${pendingDraftCount}</span>` : ''}
             <span>${state.editSiteExpanded ? '&#9662;' : '&#9656;'}</span>
           </button>
@@ -1753,7 +1741,6 @@
       else if (state.adminPage === 'edit-businesses') content = renderEditBusinesses();
       else if (state.adminPage === 'edit-accountability') content = renderEditAccountability();
       else if (state.adminPage === 'edit-involved') content = renderEditInvolved();
-      else if (state.adminPage === 'edit-university') content = renderEditUniversity();
       else if (state.adminPage === 'edit-contact') content = renderEditContact();
 
       return `
@@ -2051,17 +2038,7 @@
       `;
     }
 
-    // 8. UNIVERSITY BOARD EDITOR
-    function renderEditUniversity() {
-      return `
-        <div class="card">
-          <h1 class="font-display text-xl font-bold text-forest">University project board</h1>
-          <p class="text-sm text-muted mt-2">The current database schema has no university-project or capstone-opportunity table. The public page shows an empty state instead of the former sample records.</p>
-        </div>
-      `;
-    }
-
-    // 9. CONTACT & FOOTER EDITOR
+    // 8. CONTACT & FOOTER EDITOR
     function renderEditContact() {
       const d = getDraft('contact');
       const dis = state.auth.role === 'Viewer' ? 'disabled' : '';

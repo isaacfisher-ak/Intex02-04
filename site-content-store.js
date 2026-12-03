@@ -55,7 +55,6 @@ module.exports = {
     'businesses',
     'accountability',
     'involved',
-    'university',
     'contact',
   ],
   readSiteContent,

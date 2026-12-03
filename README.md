@@ -39,6 +39,14 @@ listens on port 3000.
 
 The shared Knex connection is available as `req.app.locals.db` in Express
 routes. Set `DB_SSL=true` when your PostgreSQL provider requires SSL.
+For a new database, create the tables with `scripts/create_schema.sql`. To use
+the public inquiry forms without sample records, also run
+`scripts/migrate_get_involved_inquiries.sql` to add their lookup choices. To
+load sample records instead, run `scripts/seed_sample_data.sql` first; it
+includes those choices. Apply the migration to an existing database before
+accepting public inquiries. The Get Involved and Contact forms save submitters,
+organization details, inquiries, and their selected pillars and support types
+in the CRM tables.
 The home-page staff headline counts rows in `staff` where `staff_role` is
 `Field Officer`; its location and established-year text are static.
 
@@ -75,8 +83,9 @@ its `staff_role` is authoritative. Role or account changes take effect after
 the current session ends. Editors can save drafts but cannot publish; Admins
 and Bosses can edit and publish content and manage project records; Viewers are
 read-only. Only users with the Boss role can manage staff accounts. Email, SMS,
-and authenticator-app MFA challenges are supported. Other demo data, such as
-CRM changes, is not persisted.
+and authenticator-app MFA challenges are supported. The admin CRM workbench's
+demo records and edits remain in-memory; public inquiry submissions are saved
+to PostgreSQL.
 
 Projects on the public Home, Our Work, Impact Map, and Businesses pages come
 from `Projects`, `Pillars`, and the latest `Project_Entries` row. The Businesses
@@ -88,9 +97,8 @@ can select projects in a draft; the published project IDs are stored in
 pages receive only published project summaries; notes, staff IDs, and consent
 records are not sent to the browser. Eligible public photos are referenced
 through validated local URLs. The Businesses page uses Job Creation projects
-because the ERD has no separate business-profile table; university opportunities
-show an empty state because the ERD has no matching table. Accountability data is read
-from the funding, project-funding, and accountability-document tables.
+because the ERD has no separate business-profile table. Accountability data is
+read from the funding, project-funding, and accountability-document tables.
 
 Project cards sum the non-null people-served, employee, hours, and revenue
 values across all of a project's entries. The latest entry still supplies its
