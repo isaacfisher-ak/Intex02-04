@@ -1,6 +1,23 @@
 const express = require('express');
+const session = require('express-session');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
+const {
+  AdminAddUserToGroupCommand,
+  AdminCreateUserCommand,
+  AdminDisableUserCommand,
+  AdminEnableUserCommand,
+  AdminGetUserCommand,
+  AdminListGroupsForUserCommand,
+  InitiateAuthCommand,
+  AdminRemoveUserFromGroupCommand,
+  RespondToAuthChallengeCommand,
+  AdminUpdateUserAttributesCommand,
+  ListUsersCommand,
+  CognitoIdentityProviderClient,
+} = require('@aws-sdk/client-cognito-identity-provider');
+const { CognitoJwtVerifier } = require('aws-jwt-verify');
 const db = require('./db');
 const siteContentStore = require('./site-content-store');
 
@@ -10,6 +27,17 @@ const port = process.env.PORT || 3000;
 app.locals.db = db;
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
+const isProduction = process.env.NODE_ENV === 'production';
+if (isProduction) app.set('trust proxy', 1);
+const sessionSecret = process.env.SESSION_SECRET || (!isProduction && 'local-development-only-change-me');
+if (!sessionSecret) throw new Error('SESSION_SECRET must be set in production.');
+app.use(session({
+  name: 'srca.sid',
+  secret: sessionSecret,
+  resave: false,
+  saveUninitialized: false,
+  cookie: { httpOnly: true, secure: isProduction, sameSite: 'lax', maxAge: 8 * 60 * 60 * 1000 },
+}));
 app.use('/vendor/leaflet', express.static(path.join(__dirname, 'node_modules', 'leaflet', 'dist')));
 app.use(express.json({ limit: '1mb' }));
 
@@ -38,9 +66,28 @@ function roleIsAllowed(role, allowedRoles) {
   return allowedRoles.includes(role);
 }
 
-function requireDemoAdminRole(req, res, next) {
-  if (!roleIsAllowed(req.get('x-demo-role'), ['Admin'])) {
-    return res.status(403).json({ error: 'Only an Admin can manage project records.' });
+function requireStaffRole(allowedRoles) {
+  return (req, res, next) => {
+    if (!req.session.staff) {
+      return res.status(401).json({ error: 'Please sign in to continue.' });
+    }
+    if (!roleIsAllowed(req.session.staff.role, allowedRoles)) {
+      return res.status(403).json({ error: 'Your staff role does not allow this action.' });
+    }
+    next();
+  };
+}
+
+function isAdminRole(role) {
+  return roleIsAllowed(role, ['Admin', 'Boss']);
+}
+
+function requireProjectAdmin(req, res, next) {
+  if (!req.session.staff) {
+    return res.status(401).json({ error: 'Please sign in to continue.' });
+  }
+  if (!isAdminRole(req.session.staff.role)) {
+    return res.status(403).json({ error: 'Only Admins can manage project records.' });
   }
   next();
 }
@@ -548,10 +595,7 @@ async function loadAccountabilityData() {
   };
 }
 
-app.get('/api/site-projects', asyncRoute(async (req, res) => {
-  if (!roleIsAllowed(req.get('x-demo-role'), ['Admin', 'Editor', 'Viewer'])) {
-    return res.status(403).json({ error: 'A valid site-management role is required.' });
-  }
+app.get('/api/site-projects', requireStaff, requireStaffRole(['Admin', 'Editor', 'Viewer', 'Boss']), asyncRoute(async (req, res) => {
   const [projects, siteContent] = await Promise.all([
     loadProjectCatalog(),
     siteContentStore.readSiteContent(),
@@ -565,12 +609,12 @@ app.get('/api/site-projects', asyncRoute(async (req, res) => {
   });
 }));
 
-app.get('/api/admin/project-workspace', requireDemoAdminRole, asyncRoute(async (req, res) => {
+app.get('/api/admin/project-workspace', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   res.json(await loadAdminProjectWorkspace());
 }));
 
-app.patch('/api/admin/projects/:projectId', requireDemoAdminRole, asyncRoute(async (req, res) => {
+app.patch('/api/admin/projects/:projectId', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
   const projectId = positiveId(req.params.projectId, 'Project ID');
   if (!isContentObject(req.body)) return res.status(400).json({ error: 'Project data must be a JSON object.' });
   const projectName = nullableRequestText(req.body.projectName, 'Project name', 200, false);
@@ -596,7 +640,7 @@ app.patch('/api/admin/projects/:projectId', requireDemoAdminRole, asyncRoute(asy
   });
 }));
 
-app.patch('/api/admin/projects/:projectId/workspace', requireDemoAdminRole, asyncRoute(async (req, res) => {
+app.patch('/api/admin/projects/:projectId/workspace', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
   const projectId = positiveId(req.params.projectId, 'Project ID');
   if (!isContentObject(req.body)) return res.status(400).json({ error: 'Project data must be a JSON object.' });
   const projectName = nullableRequestText(req.body.projectName, 'Project name', 200, false);
@@ -651,7 +695,7 @@ app.patch('/api/admin/projects/:projectId/workspace', requireDemoAdminRole, asyn
   res.json({ projectId, projectName, projectDescription, pillarId, entriesSaved: entries.length });
 }));
 
-app.patch('/api/admin/projects/:projectId/availability', requireDemoAdminRole, asyncRoute(async (req, res) => {
+app.patch('/api/admin/projects/:projectId/availability', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
   const projectId = positiveId(req.params.projectId, 'Project ID');
   if (!isContentObject(req.body) || typeof req.body.available !== 'boolean') {
     return res.status(400).json({ error: 'Availability must be provided as a boolean.' });
@@ -669,7 +713,7 @@ app.patch('/api/admin/projects/:projectId/availability', requireDemoAdminRole, a
   res.json({ projectId, availableForPublish: req.body.available, availableProjectIds });
 }));
 
-app.patch('/api/admin/project-entries/:entryId', requireDemoAdminRole, asyncRoute(async (req, res) => {
+app.patch('/api/admin/project-entries/:entryId', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
   const entryId = positiveId(req.params.entryId, 'Entry ID');
   const update = projectEntryInput(req.body);
   const [updated] = await db('project_entries')
@@ -690,7 +734,7 @@ async function invalidatePhotoConsentReview(trx, photoId) {
     .update({ review_status: 'Pending' });
 }
 
-app.patch('/api/admin/photos/:photoId/consent-summary', requireDemoAdminRole, asyncRoute(async (req, res) => {
+app.patch('/api/admin/photos/:photoId/consent-summary', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
   const photoId = positiveId(req.params.photoId, 'Photo ID');
   if (!isContentObject(req.body) || typeof req.body.allConsentRecorded !== 'boolean') {
     return res.status(400).json({ error: 'Consent status must be provided as a boolean.' });
@@ -713,7 +757,7 @@ app.patch('/api/admin/photos/:photoId/consent-summary', requireDemoAdminRole, as
   res.json({ photoId, allConsentRecorded: updated });
 }));
 
-app.post('/api/admin/photos/:photoId/consents', requireDemoAdminRole, asyncRoute(async (req, res) => {
+app.post('/api/admin/photos/:photoId/consents', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
   const photoId = positiveId(req.params.photoId, 'Photo ID');
   const personId = positiveId(req.body && req.body.personId, 'Person ID');
   const consent = consentInput(req.body, true);
@@ -737,7 +781,7 @@ app.post('/api/admin/photos/:photoId/consents', requireDemoAdminRole, asyncRoute
   res.status(201).json({ photoId, consentId: result });
 }));
 
-app.patch('/api/admin/photos/:photoId/consents/:consentId', requireDemoAdminRole, asyncRoute(async (req, res) => {
+app.patch('/api/admin/photos/:photoId/consents/:consentId', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
   const photoId = positiveId(req.params.photoId, 'Photo ID');
   const consentId = positiveId(req.params.consentId, 'Consent ID');
   const consent = consentInput(req.body, false);
@@ -754,7 +798,7 @@ app.patch('/api/admin/photos/:photoId/consents/:consentId', requireDemoAdminRole
   res.json({ photoId, consentId: updated });
 }));
 
-app.delete('/api/admin/photos/:photoId/consents/:consentId', requireDemoAdminRole, asyncRoute(async (req, res) => {
+app.delete('/api/admin/photos/:photoId/consents/:consentId', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
   const photoId = positiveId(req.params.photoId, 'Photo ID');
   const consentId = positiveId(req.params.consentId, 'Consent ID');
   await db.transaction(async (trx) => {
@@ -768,7 +812,7 @@ app.delete('/api/admin/photos/:photoId/consents/:consentId', requireDemoAdminRol
   res.json({ photoId, consentId, deleted: true });
 }));
 
-app.get('/api/admin/photos/:photoId/image', requireDemoAdminRole, asyncRoute(async (req, res) => {
+app.get('/api/admin/photos/:photoId/image', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
   const photoId = Number(req.params.photoId);
   if (!Number.isSafeInteger(photoId) || photoId < 1) return res.sendStatus(404);
 
@@ -784,7 +828,7 @@ app.get('/api/admin/photos/:photoId/image', requireDemoAdminRole, asyncRoute(asy
   res.sendFile(photoPath);
 }));
 
-app.post('/api/admin/photos/:photoId/review', requireDemoAdminRole, asyncRoute(async (req, res) => {
+app.post('/api/admin/photos/:photoId/review', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
   const photoId = Number(req.params.photoId);
   if (!Number.isSafeInteger(photoId) || photoId < 1) {
     return res.status(400).json({ error: 'A valid photo ID is required.' });
@@ -814,11 +858,8 @@ app.post('/api/admin/photos/:photoId/review', requireDemoAdminRole, asyncRoute(a
   res.json({ photoId, reviewStatus: status });
 }));
 
-app.post('/api/site-content/:pageKey/draft', validatePageKey, asyncRoute(async (req, res) => {
-  const { role, draft } = req.body || {};
-  if (!roleIsAllowed(role, ['Admin', 'Editor'])) {
-    return res.status(403).json({ error: 'Only Editors and Admins can save drafts.' });
-  }
+app.post('/api/site-content/:pageKey/draft', requireStaff, requireStaffRole(['Admin', 'Editor', 'Boss']), validatePageKey, asyncRoute(async (req, res) => {
+  const { draft } = req.body || {};
   if (!isContentObject(draft)) {
     return res.status(400).json({ error: 'Draft content must be a JSON object.' });
   }
@@ -831,11 +872,8 @@ app.post('/api/site-content/:pageKey/draft', validatePageKey, asyncRoute(async (
   res.json({ draft: savedDraft });
 }));
 
-app.post('/api/site-content/:pageKey/publish', validatePageKey, asyncRoute(async (req, res) => {
-  const { role, by } = req.body || {};
-  if (!roleIsAllowed(role, ['Admin'])) {
-    return res.status(403).json({ error: 'Only an Admin can approve and publish drafts.' });
-  }
+app.post('/api/site-content/:pageKey/publish', requireStaff, requireStaffRole(['Admin', 'Boss']), validatePageKey, asyncRoute(async (req, res) => {
+  const by = String(req.session.staff.name || req.session.staff.email || req.session.staff.username).slice(0, 100);
 
   if (req.params.pageKey === 'work') {
     const siteContent = await siteContentStore.readSiteContent();
@@ -866,7 +904,7 @@ app.post('/api/site-content/:pageKey/publish', validatePageKey, asyncRoute(async
     content.versionHistory[req.params.pageKey] ||= [];
     content.versionHistory[req.params.pageKey].unshift({
       ts: formatTimestamp(),
-      by: typeof by === 'string' && by.trim() ? by.trim().slice(0, 100) : 'Admin',
+      by,
       note: `Published update to ${req.params.pageKey}`,
       data: JSON.parse(JSON.stringify(content.live[req.params.pageKey])),
     });
@@ -882,11 +920,8 @@ app.post('/api/site-content/:pageKey/publish', validatePageKey, asyncRoute(async
   res.json(result);
 }));
 
-app.post('/api/site-content/:pageKey/restore', validatePageKey, asyncRoute(async (req, res) => {
-  const { role, index } = req.body || {};
-  if (!roleIsAllowed(role, ['Admin'])) {
-    return res.status(403).json({ error: 'Only an Admin can restore a published version.' });
-  }
+app.post('/api/site-content/:pageKey/restore', requireStaff, requireStaffRole(['Admin', 'Boss']), validatePageKey, asyncRoute(async (req, res) => {
+  const { index } = req.body || {};
   if (!Number.isInteger(index) || index < 0) {
     return res.status(400).json({ error: 'A valid version index is required.' });
   }
@@ -898,7 +933,7 @@ app.post('/api/site-content/:pageKey/restore', validatePageKey, asyncRoute(async
 
     history.unshift({
       ts: formatTimestamp(),
-      by: 'Admin',
+      by: String(req.session.staff.name || req.session.staff.email || req.session.staff.username).slice(0, 100),
       note: `Restored ${req.params.pageKey} to a previous version`,
       data: JSON.parse(JSON.stringify(content.live[req.params.pageKey])),
     });
@@ -913,6 +948,424 @@ app.post('/api/site-content/:pageKey/restore', validatePageKey, asyncRoute(async
   });
   res.json(result);
 }));
+
+const cognitoRegion = process.env.COGNITO_REGION || process.env.AWS_REGION;
+const cognitoClientId = process.env.COGNITO_CLIENT_ID;
+const cognitoClientSecret = process.env.COGNITO_CLIENT_SECRET;
+const cognito = cognitoRegion ? new CognitoIdentityProviderClient({ region: cognitoRegion }) : null;
+let cognitoJwtVerifier;
+const cognitoChallenges = ['EMAIL_OTP', 'EMAIL_MFA', 'SMS_MFA', 'SOFTWARE_TOKEN_MFA', 'NEW_PASSWORD_REQUIRED'];
+const cognitoMfaChallenges = ['EMAIL_OTP', 'EMAIL_MFA', 'SMS_MFA', 'SOFTWARE_TOKEN_MFA'];
+
+function getCognitoJwtVerifier() {
+  const userPoolId = process.env.COGNITO_USER_POOL_ID;
+  if (!cognitoRegion || !cognitoClientId || !userPoolId) return null;
+  if (!cognitoJwtVerifier) {
+    cognitoJwtVerifier = CognitoJwtVerifier.create({
+      userPoolId,
+      tokenUse: 'id',
+      clientId: cognitoClientId,
+    });
+  }
+  return cognitoJwtVerifier;
+}
+
+function cognitoSecretHash(username) {
+  if (!cognitoClientSecret) return undefined;
+  return crypto.createHmac('sha256', cognitoClientSecret).update(`${username}${cognitoClientId}`).digest('base64');
+}
+
+function requireStaff(req, res, next) {
+  if (!req.session.staff) {
+    if (req.path.startsWith('/api/')) return res.status(401).json({ error: 'Please sign in to continue.' });
+    return res.redirect(`/login?next=${encodeURIComponent(req.originalUrl)}`);
+  }
+  next();
+}
+
+function requireBoss(req, res, next) {
+  if (String(req.session.staff?.role || '').toLowerCase() === 'boss') return next();
+  if (req.path.startsWith('/api/')) return res.status(403).json({ error: 'Only the boss account can manage staff.' });
+  res.status(403).send('Only the boss account can manage staff.');
+}
+
+// Lightweight in-process guard for the prototype. Use a shared rate limiter
+// when deploying multiple app instances.
+const authAttempts = new Map();
+function limitAuthAttempts(req, res, next) {
+  const key = req.ip;
+  const now = Date.now();
+  const attempts = (authAttempts.get(key) || []).filter((time) => now - time < 60_000);
+  if (attempts.length >= 10) return res.status(429).json({ error: 'Too many sign-in attempts. Wait a minute and try again.' });
+  attempts.push(now);
+  authAttempts.set(key, attempts);
+  next();
+}
+
+function requireCognito(res) {
+  if (!cognito || !cognitoClientId || !process.env.COGNITO_USER_POOL_ID) {
+    res.status(503).json({ error: 'Staff sign-in is not configured yet. Set COGNITO_REGION, COGNITO_USER_POOL_ID, and COGNITO_CLIENT_ID.' });
+    return false;
+  }
+  return true;
+}
+
+app.post('/auth/login', limitAuthAttempts, async (req, res) => {
+  if (!requireCognito(res)) return;
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+  if (!email || !password || email.length > 254 || password.length > 1024) {
+    return res.status(400).json({ error: 'Enter your staff email and password.' });
+  }
+  try {
+    const result = await cognito.send(new InitiateAuthCommand({
+      ClientId: cognitoClientId,
+      AuthFlow: 'USER_PASSWORD_AUTH',
+      AuthParameters: {
+        USERNAME: email,
+        PASSWORD: password,
+        ...(cognitoSecretHash(email) ? { SECRET_HASH: cognitoSecretHash(email) } : {}),
+      },
+    }));
+    if (result.ChallengeName) {
+      if (!cognitoChallenges.includes(result.ChallengeName)) {
+        return res.status(409).json({
+          error: `Cognito requested an unsupported sign-in challenge (${result.ChallengeName}).`,
+        });
+      }
+      req.session.cognitoChallenge = {
+        name: result.ChallengeName,
+        session: result.Session,
+        username: result.ChallengeParameters?.USERNAME ||
+          result.ChallengeParameters?.USER_ID_FOR_SRP || email,
+      };
+      return res.json({ challenge: result.ChallengeName });
+    }
+    return await finishCognitoLogin(req, res, result.AuthenticationResult);
+  } catch (error) {
+    console.error('Cognito sign-in failed:', {
+      name: error.name,
+      statusCode: error.$metadata?.httpStatusCode,
+    });
+    if (['CredentialsProviderError', 'TokenProviderError'].includes(error.name)) {
+      return res.status(503).json({
+        error: 'Cognito user sign-in unexpectedly requested AWS credentials. Confirm the hosted app is running the public USER_PASSWORD_AUTH flow.',
+      });
+    }
+    if (['NotAuthorizedException', 'UserNotFoundException'].includes(error.name)) {
+      return res.status(401).json({
+        error: 'Cognito could not authenticate these credentials. Verify the email and password; if they are correct, check the configured pool and app-client secret.',
+      });
+    }
+    if (error.name === 'UserNotConfirmedException') {
+      return res.status(401).json({ error: 'This Cognito account is not confirmed yet. Ask the Boss to check its account status.' });
+    }
+    if (error.name === 'PasswordResetRequiredException') {
+      return res.status(401).json({ error: 'Cognito requires a password reset for this account before sign-in.' });
+    }
+    if (error.name === 'AccessDeniedException') {
+      return res.status(503).json({ error: 'Cognito rejected the user sign-in request. Check the user-pool app-client settings.' });
+    }
+    if (error.name === 'ResourceNotFoundException') {
+      return res.status(503).json({ error: 'Cognito could not find the configured user pool or app client. Check their IDs and region.' });
+    }
+    if (['InvalidParameterException', 'OperationNotAllowedException'].includes(error.name)) {
+      return res.status(503).json({ error: 'Enable USER_PASSWORD_AUTH for this Cognito app client and retry.' });
+    }
+    if (error.name === 'TooManyRequestsException') {
+      return res.status(429).json({ error: 'Cognito is rate-limiting sign-in attempts. Wait briefly, then try again.' });
+    }
+    return res.status(502).json({ error: 'Cognito could not start sign-in. Check the server log for the AWS error name, then retry.' });
+  }
+});
+
+app.post('/auth/challenge', limitAuthAttempts, async (req, res) => {
+  if (!requireCognito(res)) return;
+  const pending = req.session.cognitoChallenge;
+  const code = String(req.body.code || '').replace(/\s/g, '');
+  const newPassword = String(req.body.newPassword || '');
+  if (!pending || !cognitoChallenges.includes(pending.name)) {
+    return res.status(400).json({ error: 'Your sign-in challenge expired. Start again.' });
+  }
+  if (cognitoMfaChallenges.includes(pending.name) && !/^\d{6}$/.test(code)) {
+    return res.status(400).json({ error: 'Enter the six-digit code from your MFA method.' });
+  }
+  if (pending.name === 'NEW_PASSWORD_REQUIRED' && (newPassword.length < 8 || newPassword.length > 1024)) {
+    return res.status(400).json({ error: 'Choose a password with at least 8 characters.' });
+  }
+  try {
+    const challengeResponses = { USERNAME: pending.username };
+    const secretHash = cognitoSecretHash(pending.username);
+    if (secretHash) challengeResponses.SECRET_HASH = secretHash;
+    if (pending.name === 'NEW_PASSWORD_REQUIRED') challengeResponses.NEW_PASSWORD = newPassword;
+    else {
+      const codeResponseNames = {
+        EMAIL_OTP: 'EMAIL_OTP_CODE',
+        EMAIL_MFA: 'EMAIL_MFA_CODE',
+        SMS_MFA: 'SMS_MFA_CODE',
+        SOFTWARE_TOKEN_MFA: 'SOFTWARE_TOKEN_MFA_CODE',
+      };
+      challengeResponses[codeResponseNames[pending.name]] = code;
+    }
+    const result = await cognito.send(new RespondToAuthChallengeCommand({
+      ClientId: cognitoClientId,
+      ChallengeName: pending.name,
+      Session: pending.session,
+      ChallengeResponses: challengeResponses,
+    }));
+    if (result.ChallengeName) {
+      if (!cognitoChallenges.includes(result.ChallengeName)) {
+        delete req.session.cognitoChallenge;
+        return res.status(409).json({
+          error: `Cognito requested an unsupported follow-up challenge (${result.ChallengeName}).`,
+        });
+      }
+      req.session.cognitoChallenge = {
+        ...pending,
+        name: result.ChallengeName,
+        session: result.Session,
+        username: result.ChallengeParameters?.USERNAME || pending.username,
+      };
+      return res.json({ challenge: result.ChallengeName });
+    }
+    return await finishCognitoLogin(req, res, result.AuthenticationResult);
+  } catch (error) {
+    console.error('Cognito challenge failed:', {
+      name: error.name,
+      statusCode: error.$metadata?.httpStatusCode,
+    });
+    if (['CredentialsProviderError', 'TokenProviderError'].includes(error.name)) {
+      return res.status(503).json({
+        error: 'Cognito user MFA unexpectedly requested AWS credentials. Confirm the hosted app is running the public user-auth flow.',
+      });
+    }
+    if (['CodeMismatchException', 'ExpiredCodeException'].includes(error.name)) {
+      return res.status(401).json({ error: 'That MFA code is invalid or expired. Check the latest code and try again.' });
+    }
+    if (error.name === 'NotAuthorizedException') {
+      return res.status(401).json({ error: 'Cognito rejected the MFA response. Restart sign-in and use the latest email code.' });
+    }
+    if (['ResourceNotFoundException', 'InvalidParameterException'].includes(error.name)) {
+      return res.status(503).json({ error: 'Cognito rejected the configured pool or MFA settings. Check the server Cognito configuration.' });
+    }
+    return res.status(502).json({ error: 'Cognito could not complete MFA. Check the server log for the AWS error name, then retry.' });
+  }
+});
+
+async function finishCognitoLogin(req, res, authentication) {
+  if (!authentication?.IdToken) return res.status(401).json({ error: 'Cognito did not complete sign-in.' });
+  let verifier;
+  try {
+    verifier = getCognitoJwtVerifier();
+  } catch (error) {
+    console.error('Cognito ID token verifier configuration failed:', error.name);
+    return res.status(503).json({ error: 'Staff sign-in verification is misconfigured. Check the Cognito pool, client, and region settings.' });
+  }
+  if (!verifier) {
+    return res.status(503).json({ error: 'Staff sign-in verification is not configured. Set COGNITO_REGION, COGNITO_USER_POOL_ID, and COGNITO_CLIENT_ID.' });
+  }
+  let claims;
+  try {
+    claims = await verifier.verify(authentication.IdToken);
+  } catch (error) {
+    console.error('Cognito ID token verification failed:', error.name);
+    const invalidToken = String(error.name || '').startsWith('Jwt');
+    return res.status(invalidToken ? 401 : 503).json({
+      error: invalidToken
+        ? 'Cognito returned an invalid sign-in token. Restart sign-in and try again.'
+        : 'Unable to verify the Cognito sign-in right now. Please try again shortly.',
+    });
+  }
+  const cognitoGroups = Array.isArray(claims['cognito:groups']) ? claims['cognito:groups'].map((group) => String(group).toLowerCase()) : [];
+  const role = getRoleFromGroups(cognitoGroups);
+  if (!role) {
+    return res.status(403).json({
+      error: 'MFA succeeded, but this Cognito account is not in an SRCA role group (viewer, editor, admin, or boss). Ask the Boss to assign a role in Cognito.',
+    });
+  }
+  req.session.regenerate((error) => {
+    if (error) return res.status(500).json({ error: 'Unable to start a secure session.' });
+    req.session.staff = {
+      sub: claims.sub,
+      username: claims['cognito:username'] || claims.email || claims.sub,
+      email: claims.email || claims['cognito:username'],
+      name: claims.name || claims.email || claims['cognito:username'],
+      role: role[0].toUpperCase() + role.slice(1),
+    };
+    res.json({ staff: req.session.staff });
+  });
+}
+
+app.get('/auth/me', (req, res) => res.json({ staff: req.session.staff || null }));
+app.post('/auth/logout', (req, res) => {
+  req.session.destroy(() => {
+    res.clearCookie('srca.sid', { httpOnly: true, secure: isProduction, sameSite: 'lax' });
+    res.status(204).end();
+  });
+});
+
+const staffRoles = ['viewer', 'editor', 'admin'];
+const staffRoleGroups = ['boss', 'admin', 'editor', 'viewer'];
+
+function getRoleFromGroups(groups) {
+  return staffRoleGroups.find((candidate) => groups.includes(candidate));
+}
+
+function getStaffPoolId(res) {
+  if (!requireCognito(res)) return null;
+  return process.env.COGNITO_USER_POOL_ID;
+}
+
+async function getUserGroups(userPoolId, username) {
+  const result = await cognito.send(new AdminListGroupsForUserCommand({
+    UserPoolId: userPoolId,
+    Username: username,
+    Limit: 60,
+  }));
+  return (result.Groups || []).map((group) => String(group.GroupName || '').toLowerCase());
+}
+
+app.get('/api/admin/staff', requireStaff, requireBoss, async (req, res) => {
+  const userPoolId = getStaffPoolId(res);
+  if (!userPoolId) return;
+  try {
+    const users = [];
+    let paginationToken;
+    do {
+      const page = await cognito.send(new ListUsersCommand({
+        UserPoolId: userPoolId,
+        Limit: 60,
+        PaginationToken: paginationToken,
+      }));
+      users.push(...(page.Users || []));
+      paginationToken = page.PaginationToken;
+    } while (paginationToken);
+
+    const staff = await Promise.all(users.map(async (user) => {
+      const attributes = Object.fromEntries((user.Attributes || []).map(({ Name, Value }) => [Name, Value]));
+      const groups = await getUserGroups(userPoolId, user.Username);
+      return {
+        username: user.Username,
+        email: attributes.email || user.Username,
+        name: attributes.name || '',
+        enabled: Boolean(user.Enabled),
+        status: user.UserStatus,
+        role: getRoleFromGroups(groups),
+      };
+    }));
+    staff.sort((a, b) => a.email.localeCompare(b.email));
+    res.json({ staff });
+  } catch (error) {
+    console.error('Cognito staff list failed:', error.name);
+    res.status(500).json({ error: 'Unable to load staff from Cognito.' });
+  }
+});
+
+app.post('/api/admin/staff', requireStaff, requireBoss, async (req, res) => {
+  const userPoolId = getStaffPoolId(res);
+  if (!userPoolId) return;
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const name = String(req.body.name || '').trim();
+  const role = String(req.body.role || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    return res.status(400).json({ error: 'Enter a valid staff email address.' });
+  }
+  if (!name || name.length > 100) return res.status(400).json({ error: 'Enter a name up to 100 characters.' });
+  if (!staffRoles.includes(role)) return res.status(400).json({ error: 'Choose viewer, editor, or admin.' });
+  try {
+    const created = await cognito.send(new AdminCreateUserCommand({
+      UserPoolId: userPoolId,
+      Username: email,
+      UserAttributes: [
+        { Name: 'email', Value: email },
+        { Name: 'email_verified', Value: 'true' },
+        { Name: 'name', Value: name },
+      ],
+      DesiredDeliveryMediums: ['EMAIL'],
+    }));
+    await cognito.send(new AdminAddUserToGroupCommand({
+      UserPoolId: userPoolId,
+      Username: created.User.Username,
+      GroupName: role,
+    }));
+    res.status(201).json({ message: 'Staff account created. Cognito will email the invitation.' });
+  } catch (error) {
+    console.error('Cognito staff create failed:', error.name);
+    const status = ['UsernameExistsException', 'AliasExistsException'].includes(error.name) ? 409 : 500;
+    res.status(status).json({ error: status === 409 ? 'A Cognito account already uses that email.' : 'Unable to create the Cognito staff account.' });
+  }
+});
+
+app.post('/api/admin/staff/:username/resend-invitation', requireStaff, requireBoss, async (req, res) => {
+  const userPoolId = getStaffPoolId(res);
+  if (!userPoolId) return;
+  const username = String(req.params.username || '');
+  try {
+    const user = await cognito.send(new AdminGetUserCommand({ UserPoolId: userPoolId, Username: username }));
+    if (user.UserStatus !== 'FORCE_CHANGE_PASSWORD') {
+      return res.status(409).json({ error: 'This account has already completed its first sign-in.' });
+    }
+    const email = user.UserAttributes?.find((attribute) => attribute.Name === 'email')?.Value;
+    if (!email) return res.status(400).json({ error: 'This account has no email address for its invitation.' });
+    await cognito.send(new AdminCreateUserCommand({
+      UserPoolId: userPoolId,
+      Username: email,
+      MessageAction: 'RESEND',
+      DesiredDeliveryMediums: ['EMAIL'],
+    }));
+    res.json({ message: 'A new invitation was sent to the staff email address.' });
+  } catch (error) {
+    console.error('Cognito invitation resend failed:', { name: error.name, message: error.message, reasonCode: error.reasonCode });
+    if (error.name === 'CodeDeliveryFailureException') {
+      return res.status(502).json({ error: 'Cognito could not deliver the invitation. Verify the recipient in SES or enable SES production access.' });
+    }
+    res.status(500).json({ error: 'Unable to resend the Cognito invitation. Check the npm start terminal for Cognito’s error details.' });
+  }
+});
+
+app.patch('/api/admin/staff/:username', requireStaff, requireBoss, async (req, res) => {
+  const userPoolId = getStaffPoolId(res);
+  if (!userPoolId) return;
+  const username = String(req.params.username || '');
+  const name = req.body.name == null ? undefined : String(req.body.name).trim();
+  const role = req.body.role == null ? undefined : String(req.body.role).trim().toLowerCase();
+  const enabled = req.body.enabled;
+  if (!username || username.length > 128) return res.status(400).json({ error: 'Invalid staff account.' });
+  if (name !== undefined && (!name || name.length > 100)) return res.status(400).json({ error: 'Enter a name up to 100 characters.' });
+  if (role !== undefined && !staffRoles.includes(role)) return res.status(400).json({ error: 'Choose viewer, editor, or admin. The boss role is assigned in Cognito.' });
+  if (enabled !== undefined && typeof enabled !== 'boolean') return res.status(400).json({ error: 'Account status must be enabled or disabled.' });
+  const isSelf = username === req.session.staff.username || username === req.session.staff.email || username === req.session.staff.sub;
+  if (isSelf && enabled === false) return res.status(400).json({ error: 'The boss account cannot disable itself.' });
+  try {
+    const currentGroups = await getUserGroups(userPoolId, username);
+    if (role !== undefined && currentGroups.includes('boss')) {
+      return res.status(400).json({ error: 'The boss role is assigned in Cognito and cannot be changed here.' });
+    }
+    if (name !== undefined) {
+      await cognito.send(new AdminUpdateUserAttributesCommand({
+        UserPoolId: userPoolId,
+        Username: username,
+        UserAttributes: [{ Name: 'name', Value: name }],
+      }));
+    }
+    if (role !== undefined) {
+      for (const groupName of staffRoles) {
+        if (currentGroups.includes(groupName) && groupName !== role) {
+          await cognito.send(new AdminRemoveUserFromGroupCommand({ UserPoolId: userPoolId, Username: username, GroupName: groupName }));
+        }
+      }
+      if (!currentGroups.includes(role)) {
+        await cognito.send(new AdminAddUserToGroupCommand({ UserPoolId: userPoolId, Username: username, GroupName: role }));
+      }
+    }
+    if (enabled === true) await cognito.send(new AdminEnableUserCommand({ UserPoolId: userPoolId, Username: username }));
+    if (enabled === false) await cognito.send(new AdminDisableUserCommand({ UserPoolId: userPoolId, Username: username }));
+    res.json({ message: 'Staff account updated.' });
+  } catch (error) {
+    console.error('Cognito staff update failed:', error.name);
+    res.status(500).json({ error: 'Unable to update the Cognito staff account.' });
+  }
+});
 
 app.use(asyncRoute(async (req, res, next) => {
   const [staffCountResult, siteContent, siteProjects, accountabilityData] = await Promise.all([
@@ -957,10 +1410,11 @@ const pageRoutes = [
   { path: '/admin/site/contact', view: 'admin/site-contact', title: 'Edit Contact', mode: 'admin', page: 'edit-contact' },
   { path: '/admin/field-review', view: 'admin/field-review', title: 'Field Review', mode: 'admin', page: 'field' },
   { path: '/admin/ai-donor-updates', view: 'admin/ai-donor-updates', title: 'AI Donor Updates', mode: 'admin', page: 'ai-updates' },
+  { path: '/admin/staff', view: 'admin/staff', title: 'Staff Accounts', mode: 'admin', page: 'staff', bossOnly: true },
 ];
 
-pageRoutes.forEach(({ path: routePath, view, title, mode, page }) => {
-  app.get(routePath, (req, res) => {
+pageRoutes.forEach(({ path: routePath, view, title, mode, page, bossOnly }) => {
+  app.get(routePath, ...(mode === 'admin' ? [requireStaff, ...(bossOnly ? [requireBoss] : [])] : []), (req, res) => {
     const featuredProjectIds = res.locals.siteContent.live.work.featuredProjectIds;
     const availableProjectIds = new Set(getAvailableProjectIds(res.locals.siteContent));
     const publishedProjectIds = new Set(
@@ -982,6 +1436,7 @@ pageRoutes.forEach(({ path: routePath, view, title, mode, page }) => {
       siteContentJson: serializeForHtml(getClientSiteContent(res.locals.siteContent)),
       siteProjectsJson: serializeForHtml(publicProjects),
       accountabilityDataJson: serializeForHtml(publicAccountabilityData),
+      staffUser: req.session.staff || null,
     });
   });
 });

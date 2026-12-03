@@ -9,7 +9,29 @@ styles are in `public/css/styles.css`. The original `index.html` remains
 unchanged as a reference template.
 
 1. Install dependencies with `npm install`.
-2. Create .env and add your PostgreSQL connection values.
+2. Copy `.env.example` to `.env` and set the PostgreSQL, Cognito, and session
+   values. The Cognito app client must allow `USER_PASSWORD_AUTH`; keep its
+   optional client secret server-side in `COGNITO_CLIENT_SECRET`. Normal staff
+   sign-in and MFA use Cognito user-pool authentication APIs and do not require
+   AWS IAM credentials.
+
+   AWS credentials are only needed for Boss staff-management features. For
+   local development of those features, install AWS CLI v2 if needed, configure
+   the profile named by `AWS_PROFILE` with
+   `aws configure sso --profile <profile-name>`, then run
+   `aws sso login --profile <profile-name>` before starting the app. You can
+   verify credentials with
+   `aws sts get-caller-identity --profile <profile-name>`. Merely setting
+   `AWS_PROFILE` does not create a profile or credentials.
+
+   On Elastic Beanstalk, do not set `AWS_PROFILE` or deploy the local `.env`.
+   Set the app's Cognito, database, and session variables in the environment's
+   software properties. If the Boss staff-management features are needed,
+   attach an IAM role as the environment's **EC2 instance profile** (not just
+   its EB service role). That role needs `ListUsers`, `AdminGetUser`,
+   `AdminListGroupsForUser`, `AdminCreateUser`, `AdminAddUserToGroup`,
+   `AdminRemoveUserFromGroup`, `AdminUpdateUserAttributes`,
+   `AdminDisableUser`, and `AdminEnableUser`.
 3. Start the server with `npm start`.
 4. Open `http://localhost:3000`.
 
@@ -38,10 +60,17 @@ persisted content when rendering the app shell. The server needs write access
 to this file, and the hosting environment must preserve it across restarts.
 This file-based store is intended for a single-server prototype.
 
-Editors can save drafts but cannot publish; Admins can edit and approve/publish
-drafts; Viewers are read-only. This is still demo authorization: the submitted
-role is not verified against a server-side login session. Other demo data, such
-as CRM and field-review changes, is not persisted.
+Staff sign in through Cognito with the configured MFA challenge. The server
+verifies Cognito's ID-token signature and claims before creating an eight-hour
+session; Cognito groups named `viewer`, `editor`, `admin`, and `boss` determine
+the session role. Role or account changes take effect after the current session
+ends. Editors can save drafts but cannot publish; Admins and Bosses can edit
+and publish content and manage project records; Viewers are read-only. Only
+Bosses can manage staff accounts, and the Boss group must be assigned in
+Cognito. Cognito—not the PostgreSQL `staff` table—is the login directory, so a
+Cognito user does not need a matching `staff` row; they do need one of the
+listed Cognito role groups. Email, SMS, and authenticator-app MFA challenges
+are supported. Other demo data, such as CRM changes, is not persisted.
 
 Projects on the public Home, Our Work, Impact Map, and Businesses pages come
 from `Projects`, `Pillars`, and the latest `Project_Entries` row. The Businesses
@@ -70,7 +99,7 @@ blocked from normal static serving; image requests recheck that the associated
 project remains published and the photo remains approved and consent-cleared.
 Project descriptions are maintained on the project record by Admins and shown
 as brief supporting text on public project views. In Admin Portal → Field Review,
-Admins can edit project descriptions and entry records,
+Admins and Bosses can edit project descriptions and entry records,
 mark projects available for publishing, review photos, and update individual
 consent records and each photo's consent summary. Changing consent resets an
 approved photo to Pending; approval requires verified consent and a valid local
@@ -79,9 +108,9 @@ ERD), while the Published Projects page remains the separate final decision on
 which available projects are public. Previously published projects default to
 available when this setting is first used.
 
-The project and photo review endpoints use the app's demo role header; as with
-the other prototype admin tools, this is not server-side authentication and is
-not safe to expose publicly.
+Project and photo-review endpoints require an authenticated Admin or Boss
+session. Staff-management endpoints and the Staff Accounts page require the
+Boss role.
 
 ERD
 View Database Schema [here](docs/erd.md)

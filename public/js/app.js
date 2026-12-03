@@ -74,6 +74,7 @@
     const initialAccountabilityData = JSON.parse(document.getElementById('accountability-data').textContent);
     const initialLive = initialSiteContent.live;
     const BUSINESS_PILLAR_ID = 3;
+    const STAFF_LOGIN_CHALLENGES = ['EMAIL_OTP', 'EMAIL_MFA', 'SMS_MFA', 'SOFTWARE_TOKEN_MFA', 'NEW_PASSWORD_REQUIRED'];
 
     const state = {
       mode: 'public', // 'public' | 'login' | 'admin'
@@ -104,7 +105,9 @@
       // Login
       loginStep: 1,
       loginEmail: '',
-      loginRole: 'Admin',
+      loginError: '',
+      loginChallenge: '',
+      loginSubmitting: false,
 
       // Admin
       adminPage: 'crm',
@@ -113,8 +116,21 @@
       cmsTextSize: 'small',
       mobileSidebarOpen: false,
       expandedCrmIds: ['INQ-1001'],
+      staffUsers: [],
+      staffLoading: false,
+      staffError: '',
+      staffSubmitting: false,
 
-      auth: { isLoggedIn: false, name: 'Jordan Davis', initials: 'JD', email: 'admin@srca.org', role: 'Admin' },
+      auth: (() => {
+        const user = window.__STAFF_USER__;
+        return user ? {
+          isLoggedIn: true,
+          name: user.name || user.email,
+          initials: (user.name || user.email || 'S').split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase(),
+          email: user.email,
+          role: user.role || 'Viewer',
+        } : { isLoggedIn: false, name: '', initials: '', email: '', role: '' };
+      })(),
       staffList: ['Jordan Davis', 'Sarah Jenkins', 'David Kera', 'Unassigned'],
 
       // CMS Live, Drafts & Version History
@@ -199,6 +215,10 @@
       aiDonorSignedOff: false,
     };
 
+    function isAdminRole(role = state.auth.role) {
+      return role === 'Admin' || role === 'Boss';
+    }
+
     // Helper to get or initialize a page's editable draft
     function getDraft(pageKey) {
       if (!state.drafts[pageKey]) state.drafts[pageKey] = deepClone(state.live[pageKey]);
@@ -219,9 +239,7 @@
       state.projectCatalogStatus = 'loading';
       state.projectCatalogError = '';
       try {
-        const response = await fetch('/api/site-projects', {
-          headers: { 'X-Demo-Role': state.auth.role },
-        });
+        const response = await fetch('/api/site-projects');
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || `Request failed (${response.status}).`);
         if (!Array.isArray(result.projects)) throw new Error('The project list response was invalid.');
@@ -288,7 +306,7 @@
       });
     }
     async function loadProjectWorkspace(forceRefresh = false) {
-      if (state.auth.role !== 'Admin') return;
+      if (!isAdminRole()) return;
       if (state.projectWorkspaceStatus === 'loading' ||
           (state.projectWorkspaceStatus === 'loaded' && !forceRefresh)) return;
       const hadLoadedWorkspace = state.projectWorkspaceStatus === 'loaded';
@@ -297,9 +315,7 @@
       if (!hadLoadedWorkspace && state.mode === 'admin' && state.adminPage === 'field') render();
 
       try {
-        const response = await fetch('/api/admin/project-workspace', {
-          headers: { 'X-Demo-Role': state.auth.role },
-        });
+        const response = await fetch('/api/admin/project-workspace');
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || `Request failed (${response.status}).`);
         if (!Array.isArray(result.projects) || !Array.isArray(result.pillars) ||
@@ -315,9 +331,7 @@
           project.entries.flatMap((entry) => entry.photos));
         const previewEntries = await Promise.all(photos.filter((photo) => photo.hasLocalImage).map(async (photo) => {
           try {
-            const imageResponse = await fetch(`/api/admin/photos/${Number(photo.photoId)}/image`, {
-              headers: { 'X-Demo-Role': state.auth.role },
-            });
+            const imageResponse = await fetch(`/api/admin/photos/${Number(photo.photoId)}/image`);
             if (!imageResponse.ok) return [photo.photoId, { error: 'No local image preview is available.' }];
             return [photo.photoId, { url: URL.createObjectURL(await imageResponse.blob()), error: '' }];
           } catch (error) {
@@ -345,10 +359,7 @@
     async function requestProjectWorkspaceChange(url, method, body) {
       const response = await fetch(url, {
         method,
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Demo-Role': state.auth.role,
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
       const result = await response.json();
@@ -489,7 +500,7 @@
       }
     }
     async function reviewProjectPhoto(photoId, status) {
-      if (state.auth.role !== 'Admin') {
+      if (!isAdminRole()) {
         showToast('Only Admins can update photo review status.', 'error');
         return;
       }
@@ -503,10 +514,10 @@
       }
     }
     function canEditSiteContent() {
-      return state.auth.role === 'Admin' || state.auth.role === 'Editor';
+      return isAdminRole() || state.auth.role === 'Editor';
     }
     function canApproveSiteDrafts() {
-      return state.auth.role === 'Admin';
+      return isAdminRole();
     }
     function markDraft(pageKey) {
       state.dirtyPages[pageKey] = true;
@@ -528,7 +539,6 @@
       }
       try {
         const result = await requestSiteContentChange(`/api/site-content/${encodeURIComponent(pageKey)}/draft`, {
-          role: state.auth.role,
           draft: getDraft(pageKey),
         });
         state.drafts[pageKey] = deepClone(result.draft);
@@ -555,8 +565,6 @@
       }
       try {
         const result = await requestSiteContentChange(`/api/site-content/${encodeURIComponent(pageKey)}/publish`, {
-          role: state.auth.role,
-          by: state.auth.name,
         });
         state.live[pageKey] = deepClone(result.live);
         delete state.drafts[pageKey];
@@ -603,7 +611,6 @@
       if (!snap) return;
       try {
         const result = await requestSiteContentChange(`/api/site-content/${encodeURIComponent(pageKey)}/restore`, {
-          role: state.auth.role,
           index: idx,
         });
         state.live[pageKey] = deepClone(result.live);
@@ -663,6 +670,7 @@
       'edit-contact': '/admin/site/contact',
       field: '/admin/field-review',
       'ai-updates': '/admin/ai-donor-updates',
+      staff: '/admin/staff',
     };
     const ROUTE_TITLES = {
       home: 'Home',
@@ -687,6 +695,7 @@
       'edit-contact': 'Edit Contact',
       field: 'Field Review',
       'ai-updates': 'AI Donor Updates',
+      staff: 'Staff Accounts',
     };
     const ROUTES_BY_PATH = Object.fromEntries([
       ...Object.entries(PUBLIC_PATHS).map(([page, path]) => [path, { mode: 'public', page }]),
@@ -722,6 +731,7 @@
     function openLogin() {
       state.mode = 'login';
       state.loginStep = 1;
+      state.loginError = '';
       updateUrl('/login');
       updatePageTitle('login');
       render();
@@ -730,18 +740,27 @@
     function goAdmin(page = 'crm') {
       if (!state.auth.isLoggedIn) { openLogin(); return; }
       if (state.adminPage === 'field' && page !== 'field') clearProjectPhotoPreviews();
+      if (page === 'staff' && state.auth.role !== 'Boss') {
+        showToast('Only the boss account can manage staff.', 'error');
+        return;
+      }
       state.mode = 'admin';
       state.adminPage = page;
       updateUrl(ADMIN_PATHS[page] || ADMIN_PATHS.crm);
       updatePageTitle(page);
       state.mobileSidebarOpen = false;
       render();
+      if (page === 'staff') loadStaffUsers();
       window.scrollTo({ top: 0, behavior: 'smooth' });
       if (page === 'edit-work') loadProjectCatalog();
       if (page === 'field') loadProjectWorkspace();
     }
-    function signOut() {
+    async function signOut() {
+      await fetch('/auth/logout', { method: 'POST' });
       state.auth.isLoggedIn = false;
+      state.auth.email = '';
+      state.auth.name = '';
+      state.auth.role = '';
       showToast('Signed out of SRCA Staff Portal.', 'info');
       goPublic('home');
     }
@@ -758,10 +777,19 @@
         updateUrl('/login', true);
         updatePageTitle('login');
       } else {
+        if (route.page === 'staff' && state.auth.role !== 'Boss') {
+          state.mode = 'admin';
+          state.adminPage = 'crm';
+          updateUrl(ADMIN_PATHS.crm, true);
+          updatePageTitle('crm');
+          render();
+          return;
+        }
         state.mode = route.mode;
         if (route.mode === 'public') state.publicPage = route.page;
         if (route.mode === 'admin') state.adminPage = route.page;
         if (route.mode === 'login') state.loginStep = 1;
+        if (route.page === 'staff') loadStaffUsers();
         updatePageTitle(route.page);
       }
       render();
@@ -1370,6 +1398,11 @@
     // 5. 2-STEP MFA STAFF LOGIN
     // =========================================================================
     function renderLogin() {
+      const mfaInstructions = state.loginChallenge === 'SOFTWARE_TOKEN_MFA'
+        ? 'Enter the six-digit code from your authenticator app.'
+        : state.loginChallenge === 'SMS_MFA'
+          ? `Enter the six-digit text message code sent to ${state.loginEmail}.`
+          : `Enter the six-digit code sent to ${state.loginEmail}.`;
       return `
         <div style="min-height:100vh;background:var(--cream);position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;padding:20px;">
           ${waveSVG('position:absolute;top:-10px;left:-20px;width:320px;opacity:0.5;pointer-events:none;')}
@@ -1386,31 +1419,37 @@
                   <div><label class="field-label">Email address</label><input id="l-email" type="email" required value="${esc(state.loginEmail)}" placeholder="name@srca.org" class="input" /></div>
                   <div><label class="field-label">Password</label><input id="l-pass" type="password" required placeholder="Enter password" class="input" /></div>
                   <div>
-                    <label class="field-label">Role (Demo RBAC)</label>
-                    <select id="l-role" class="select">
-                      <option value="Admin" ${state.loginRole==='Admin'?'selected':''}>Admin â€” Edit content, approve drafts + CSV Export</option>
-                      <option value="Editor" ${state.loginRole==='Editor'?'selected':''}>Editor â€” Create site drafts; Admin approval required</option>
-                      <option value="Viewer" ${state.loginRole==='Viewer'?'selected':''}>Viewer â€” Read-only access</option>
-                    </select>
+                    <p class="text-xs text-muted">Your access level is managed by your staff account.</p>
                   </div>
+                  ${state.loginError ? `<p class="text-xs" role="alert" style="color:#b42318;">${esc(state.loginError)}</p>` : ''}
                   <div class="flex justify-between items-center text-xs mt-1">
-                    <button type="button" onclick="fillDemoCreds()" style="background:none;border:none;color:var(--teal);font-weight:700;">Fill Demo Credentials</button>
                     <button type="button" onclick="goPublic('home')" style="background:none;border:none;color:var(--muted);">&larr; Public Site</button>
                   </div>
                   <button type="submit" class="btn btn-primary w-full mt-2" style="padding:11px;">Continue to MFA &rarr;</button>
+                </form>
+              ` : state.loginChallenge === 'NEW_PASSWORD_REQUIRED' ? `
+                <div class="text-center mb-4">
+                  <span class="badge badge-mint mb-2">Set your staff password</span>
+                  <h1 class="font-display text-xl font-bold text-forest">Create a new password</h1>
+                  <p class="text-xs text-muted mt-1">Your temporary password must be replaced before you can continue.</p>
+                </div>
+                <form onsubmit="handleLogin2(event)" class="flex flex-col gap-4">
+                  <div><label class="field-label" for="new-password">New password</label><input id="new-password" type="password" minlength="8" autocomplete="new-password" required class="input" /></div>
+                  ${state.loginError ? `<p class="text-xs" role="alert" style="color:#b42318;">${esc(state.loginError)}</p>` : ''}
+                  <button type="submit" class="btn btn-primary w-full">Set password</button>
                 </form>
               ` : `
                 <div class="text-center mb-4">
                   <span class="badge badge-mint mb-2">Step 2 of 2 &middot; Multi-Factor Auth</span>
                   <h1 class="font-display text-xl font-bold text-forest">Enter 6-digit code</h1>
-                  <p class="text-xs text-muted mt-1">Sent to <strong>${esc(state.loginEmail)}</strong></p>
+                  <p class="text-xs text-muted mt-1">${esc(mfaInstructions)}</p>
                 </div>
                 <form onsubmit="handleLogin2(event)" class="flex flex-col gap-4">
                   <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:8px;">
                     ${[0,1,2,3,4,5].map((i) => `<input id="mfa-${i}" maxlength="1" inputmode="numeric" required oninput="if(this.value&&document.getElementById('mfa-${i+1}'))document.getElementById('mfa-${i+1}').focus()" class="input text-center font-display font-bold text-lg" style="height:46px;padding:0;" />`).join('')}
                   </div>
+                  ${state.loginError ? `<p class="text-xs" role="alert" style="color:#b42318;">${esc(state.loginError)}</p>` : ''}
                   <div class="flex justify-between text-xs">
-                    <button type="button" onclick="fillMfa()" style="background:none;border:none;color:var(--teal);font-weight:700;">Quick Fill 482910</button>
                     <button type="button" onclick="state.loginStep=1; render()" style="background:none;border:none;color:var(--muted);">&larr; Back</button>
                   </div>
                   <button type="submit" class="btn btn-primary w-full" style="padding:11px;">Verify &amp; Enter Portal</button>
@@ -1421,25 +1460,183 @@
         </div>
       `;
     }
-    function fillDemoCreds() {
-      document.getElementById('l-email').value = 'admin@srca.org';
-      document.getElementById('l-pass').value = 'SRCA-2026!';
-    }
-    function handleLogin1(e) {
+    async function handleLogin1(e) {
       e.preventDefault();
+      if (state.loginSubmitting) return;
+      state.loginSubmitting = true;
+      const submitButton = e.target.querySelector('button[type="submit"]');
+      if (submitButton) {
+        submitButton.disabled = true;
+        submitButton.textContent = 'Signing in…';
+      }
       state.loginEmail = document.getElementById('l-email').value.trim();
-      state.loginRole = document.getElementById('l-role').value;
-      state.loginStep = 2;
+      state.loginError = '';
+      try {
+        const response = await fetch('/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: state.loginEmail, password: document.getElementById('l-pass').value }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Sign-in failed.');
+        if (result.staff) return completeStaffSignIn(result.staff);
+        if (!STAFF_LOGIN_CHALLENGES.includes(result.challenge)) {
+          throw new Error(`Unsupported Cognito sign-in challenge: ${result.challenge || 'unknown'}.`);
+        }
+        state.loginChallenge = result.challenge;
+        state.loginStep = 2;
+      } catch (error) {
+        state.loginError = error.message;
+      } finally {
+        state.loginSubmitting = false;
+      }
       render();
     }
-    function fillMfa() { '482910'.split('').forEach((d, i) => { const el = document.getElementById('mfa-' + i); if (el) el.value = d; }); }
-    function handleLogin2(e) {
+    async function handleLogin2(e) {
       e.preventDefault();
-      state.auth.isLoggedIn = true;
-      state.auth.email = state.loginEmail || 'admin@srca.org';
-      state.auth.role = state.loginRole;
-      showToast(`Signed in as ${state.auth.name} (${state.auth.role}).`, 'success');
+      if (state.loginSubmitting) return;
+      state.loginSubmitting = true;
+      const submitButton = e.target.querySelector('button[type="submit"]');
+      if (submitButton) {
+        submitButton.disabled = true;
+        submitButton.textContent = 'Verifying…';
+      }
+      state.loginError = '';
+      const code = state.loginChallenge === 'NEW_PASSWORD_REQUIRED'
+        ? ''
+        : [0, 1, 2, 3, 4, 5].map((i) => document.getElementById(`mfa-${i}`).value).join('');
+      try {
+        const response = await fetch('/auth/challenge', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code,
+            newPassword: state.loginChallenge === 'NEW_PASSWORD_REQUIRED' ? document.getElementById('new-password').value : '',
+          }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'The code was not accepted.');
+        if (result.challenge) {
+          if (!STAFF_LOGIN_CHALLENGES.includes(result.challenge)) {
+            throw new Error(`Unsupported Cognito follow-up challenge: ${result.challenge}.`);
+          }
+          state.loginChallenge = result.challenge;
+          state.loginError = '';
+          return render();
+        }
+        if (!result.staff) throw new Error('Cognito did not complete sign-in.');
+        completeStaffSignIn(result.staff);
+      } catch (error) {
+        state.loginError = error.message;
+      } finally {
+        state.loginSubmitting = false;
+      }
+      render();
+    }
+    function completeStaffSignIn(user) {
+      state.auth = {
+        isLoggedIn: true,
+        name: user.name || user.email,
+        initials: (user.name || user.email || 'S').split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase(),
+        email: user.email,
+        role: (user.role || 'viewer').toLowerCase().replace(/^./, (letter) => letter.toUpperCase()),
+      };
+      state.loginStep = 1;
+      showToast(`Signed in as ${state.auth.name}.`, 'success');
       goAdmin('crm');
+    }
+
+    async function loadStaffUsers() {
+      state.staffLoading = true;
+      state.staffError = '';
+      render();
+      try {
+        const response = await fetch('/api/admin/staff');
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Unable to load staff.');
+        state.staffUsers = result.staff || [];
+      } catch (error) {
+        state.staffError = error.message;
+      } finally {
+        state.staffLoading = false;
+        if (state.mode === 'admin' && state.adminPage === 'staff') render();
+      }
+    }
+
+    async function createStaff() {
+      if (state.staffSubmitting) return;
+      const email = document.getElementById('staff-new-email')?.value || '';
+      const name = document.getElementById('staff-new-name')?.value || '';
+      const role = document.getElementById('staff-new-role')?.value || 'viewer';
+      state.staffSubmitting = true;
+      render();
+      try {
+        const response = await fetch('/api/admin/staff', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, name, role }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Unable to create staff account.');
+        showToast(result.message || 'Staff invitation sent.', 'success');
+        state.staffUsers = [];
+        await loadStaffUsers();
+      } catch (error) {
+        state.staffError = error.message;
+        showToast(error.message, 'error');
+      } finally {
+        state.staffSubmitting = false;
+        if (state.mode === 'admin' && state.adminPage === 'staff') render();
+      }
+    }
+
+    async function updateStaff(encodedUsername, action) {
+      if (state.staffSubmitting) return;
+      const username = decodeURIComponent(encodedUsername);
+      const user = state.staffUsers.find((item) => item.username === username);
+      if (!user) return;
+      const payload = action === 'status'
+        ? { enabled: !user.enabled }
+        : {
+            name: document.getElementById(`staff-name-${encodeURIComponent(username)}`)?.value || user.name,
+            ...(user.role === 'boss' ? {} : { role: document.getElementById(`staff-role-${encodeURIComponent(username)}`)?.value || user.role }),
+          };
+      state.staffSubmitting = true;
+      try {
+        const response = await fetch(`/api/admin/staff/${encodeURIComponent(username)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Unable to update staff account.');
+        showToast(result.message || 'Staff account updated.', 'success');
+        await loadStaffUsers();
+      } catch (error) {
+        state.staffError = error.message;
+        showToast(error.message, 'error');
+      } finally {
+        state.staffSubmitting = false;
+        if (state.mode === 'admin' && state.adminPage === 'staff') render();
+      }
+    }
+
+    async function resendStaffInvite(encodedUsername) {
+      if (state.staffSubmitting) return;
+      const username = decodeURIComponent(encodedUsername);
+      state.staffSubmitting = true;
+      try {
+        const response = await fetch(`/api/admin/staff/${encodeURIComponent(username)}/resend-invitation`, { method: 'POST' });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Unable to resend invitation.');
+        showToast(result.message || 'Invitation resent.', 'success');
+      } catch (error) {
+        state.staffError = error.message;
+        showToast(error.message, 'error');
+      } finally {
+        state.staffSubmitting = false;
+        if (state.mode === 'admin' && state.adminPage === 'staff') render();
+      }
     }
 
     // =========================================================================
@@ -1475,7 +1672,7 @@
 
           <button onclick="state.editSiteExpanded=!state.editSiteExpanded; render()" class="side-btn">
             <span>Site Content (9 Pages)</span>
-            ${role === 'Admin' && pendingDraftCount ? `<span class="badge" style="background:#D97706;color:#fff;" title="Drafts awaiting approval">${pendingDraftCount}</span>` : ''}
+            ${isAdminRole(role) && pendingDraftCount ? `<span class="badge" style="background:#D97706;color:#fff;" title="Drafts awaiting approval">${pendingDraftCount}</span>` : ''}
             <span>${state.editSiteExpanded ? '&#9662;' : '&#9656;'}</span>
           </button>
           ${state.editSiteExpanded ? `
@@ -1499,6 +1696,11 @@
           <button onclick="goAdmin('ai-updates')" class="side-btn ${state.adminPage==='ai-updates'?'active':''}">
             <span>&#10024; AI Donor Updates</span>
           </button>
+          ${role === 'Boss' ? `
+            <button onclick="goAdmin('staff')" class="side-btn ${state.adminPage==='staff'?'active':''}">
+              <span>Staff Accounts</span>
+            </button>
+          ` : ''}
         </div>
         <div style="padding:14px;border-top:1px solid rgba(255,255,255,0.12);">
           <button onclick="goPublic('home')" class="side-btn" style="color:#A7F3D0;">&larr; View Public Site</button>
@@ -1510,6 +1712,7 @@
       if (state.adminPage === 'crm') content = renderAdminCRM();
       else if (state.adminPage === 'field') content = renderFieldReview();
       else if (state.adminPage === 'ai-updates') content = renderAiDonorUpdates();
+      else if (state.adminPage === 'staff' && role === 'Boss') content = renderStaffManagement();
       else if (state.adminPage === 'edit-home') content = renderEditHome();
       else if (state.adminPage === 'edit-about') content = renderEditAbout();
       else if (state.adminPage === 'edit-work') content = renderEditWork();
@@ -1545,7 +1748,7 @@
             <div class="admin-content ${isSiteEditor ? `cms-page-editor ${state.cmsTextSize === 'large' ? 'cms-text-large' : ''}` : ''}">
               ${role === 'Viewer' ? `<div class="card-mint mb-4 text-xs text-forest"><strong>Viewing access only:</strong> You can inspect all pages and CRM records, but editing, publishing, approving, and CSV export are disabled.</div>` : ''}
               ${role === 'Editor' ? `<div class="card-mint mb-4 text-xs text-forest"><strong>Editor access:</strong> Site changes are saved as drafts and require Admin approval before going live.</div>` : ''}
-              ${role === 'Admin' && pendingDraftCount ? `<div class="card-mint mb-4 text-xs text-forest"><strong>${pendingDraftCount} site draft${pendingDraftCount === 1 ? '' : 's'} awaiting approval.</strong> Review a page marked with a draft badge, then approve and publish it.</div>` : ''}
+              ${isAdminRole(role) && pendingDraftCount ? `<div class="card-mint mb-4 text-xs text-forest"><strong>${pendingDraftCount} site draft${pendingDraftCount === 1 ? '' : 's'} awaiting approval.</strong> Review a page marked with a draft badge, then approve and publish it.</div>` : ''}
               ${content}
             </div>
           </div>
@@ -1875,7 +2078,7 @@
       const activePartners = state.crmRecords.filter((r) => r.status === 'Partner/Donor').length;
       const accPct = ((state.crmAccuracy.correct / state.crmAccuracy.total) * 100).toFixed(1);
       const canEdit = state.auth.role !== 'Viewer';
-      const isAdmin = state.auth.role === 'Admin';
+      const isAdmin = ['Admin', 'Boss'].includes(state.auth.role);
 
       return `
         <div class="flex flex-col gap-5">
@@ -2257,7 +2460,7 @@
     }
 
     function renderFieldReview() {
-      if (state.auth.role !== 'Admin') {
+      if (!isAdminRole()) {
         return `
           <div class="card">
             <h1 class="font-display text-2xl font-bold text-forest">Field Review</h1>
@@ -2272,7 +2475,7 @@
         return `<div class="card"><p class="text-sm" style="color:#B91C1C;">Could not load project records: ${esc(state.projectWorkspaceError)}</p><button onclick="loadProjectWorkspace(true)" class="btn btn-outline btn-sm mt-3">Retry</button></div>`;
       }
 
-      const canEdit = state.auth.role === 'Admin';
+      const canEdit = isAdminRole();
       return `
         <div class="flex flex-col gap-5">
           <div class="flex flex-wrap justify-between items-center gap-2">
@@ -2283,7 +2486,7 @@
             <button onclick="loadProjectWorkspace(true)" class="btn btn-outline btn-sm">Refresh records</button>
           </div>
           <div class="card-mint text-xs text-forest">
-            Photo previews and individual consent records are admin-only. Changing individual consent resets the all-consent confirmation and returns any approved photo to Pending. The demo role is not server-authenticated; do not expose this prototype publicly.
+            Photo previews and individual consent records are available to authenticated Admins. Changing individual consent resets the all-consent confirmation and returns any approved photo to Pending.
           </div>
           ${state.projectWorkspace.length
             ? state.projectWorkspace.map((project) => `
@@ -2357,6 +2560,66 @@
       `;
     }
 
+    function renderStaffManagement() {
+      const rows = state.staffUsers.map((user) => {
+        const usernameKey = encodeURIComponent(user.username).replace(/'/g, '%27');
+        const isBoss = user.role === 'boss';
+        return `
+          <tr>
+            <td style="min-width:190px;"><input id="staff-name-${usernameKey}" class="input" value="${esc(user.name)}" maxlength="100" aria-label="Name for ${esc(user.email)}" /></td>
+            <td style="min-width:210px;">${esc(user.email)}</td>
+            <td style="min-width:130px;">
+              <select id="staff-role-${usernameKey}" class="input" ${isBoss ? 'disabled' : ''}>
+                ${['viewer', 'editor', 'admin'].map((role) => `<option value="${role}" ${user.role === role ? 'selected' : ''}>${role[0].toUpperCase() + role.slice(1)}</option>`).join('')}
+                ${isBoss ? '<option value="boss" selected>Boss</option>' : ''}
+              </select>
+            </td>
+            <td><span class="badge ${user.enabled ? 'badge-mint' : 'badge-gold'}">${user.enabled ? 'Enabled' : 'Disabled'}</span></td>
+            <td style="white-space:nowrap;">
+              <button class="btn btn-outline btn-sm" ${state.staffSubmitting ? 'disabled' : ''} onclick="updateStaff('${usernameKey}','save')">Save</button>
+              ${user.enabled && user.status === 'FORCE_CHANGE_PASSWORD' ? `<button class="btn btn-outline btn-sm" ${state.staffSubmitting ? 'disabled' : ''} onclick="resendStaffInvite('${usernameKey}')">Resend Invitation</button>` : ''}
+              ${isBoss ? '' : `<button class="btn btn-outline btn-sm" ${state.staffSubmitting ? 'disabled' : ''} onclick="updateStaff('${usernameKey}','status')">${user.enabled ? 'Disable' : 'Enable'}</button>`}
+            </td>
+          </tr>
+        `;
+      }).join('');
+      return `
+        <div class="flex flex-col gap-5">
+          <div>
+            <h1 class="font-display text-2xl font-bold text-forest">Staff Accounts</h1>
+            <p class="text-xs text-muted">Invite staff, update their names and roles, or disable access. Cognito sends new staff an email invitation.</p>
+          </div>
+          <div class="card flex flex-col gap-4" style="max-width:850px;">
+            <h2 class="font-display text-lg font-bold text-forest">Invite a staff member</h2>
+            <div class="grid grid-3 gap-3">
+              <input id="staff-new-name" class="input" placeholder="Full name" maxlength="100" aria-label="Staff member name" />
+              <input id="staff-new-email" class="input" type="email" placeholder="Email address" maxlength="254" aria-label="Staff member email" />
+              <select id="staff-new-role" class="input" aria-label="Staff role">
+                <option value="viewer">Viewer</option><option value="editor">Editor</option><option value="admin">Admin</option>
+              </select>
+            </div>
+            <div><button class="btn btn-primary btn-sm" ${state.staffSubmitting ? 'disabled' : ''} onclick="createStaff()">Send Invitation</button></div>
+          </div>
+          <div class="card flex flex-col gap-4">
+            <div class="flex items-center justify-between">
+              <h2 class="font-display text-lg font-bold text-forest">Current staff</h2>
+              <button class="btn btn-outline btn-sm" onclick="loadStaffUsers()" ${state.staffLoading ? 'disabled' : ''}>Refresh</button>
+            </div>
+            ${state.staffError ? `<div class="card-gold text-xs" role="alert">${esc(state.staffError)}</div>` : ''}
+            ${state.staffLoading ? '<p class="text-xs text-muted">Loading staff from Cognito…</p>' : state.staffUsers.length ? `
+              <div style="overflow-x:auto;">
+                <table class="table" style="width:100%;border-collapse:collapse;">
+                  <thead><tr><th align="left">Name</th><th align="left">Email</th><th align="left">Role</th><th align="left">Status</th><th align="left">Actions</th></tr></thead>
+                  <tbody>${rows}</tbody>
+                </table>
+              </div>
+            ` : '<p class="text-xs text-muted">No staff accounts found.</p>'}
+            <p class="text-xs text-muted">The Boss role is set in Cognito and cannot be assigned from this screen.</p>
+          </div>
+        </div>
+      `;
+    }
+
     // =========================================================================
     // 11. MAIN RENDER LOOP
     // =========================================================================
@@ -2401,6 +2664,7 @@
         updatePageTitle(page || 'home');
       }
       render();
+      if (state.mode === 'admin' && state.adminPage === 'staff' && state.auth.role === 'Boss') loadStaffUsers();
     }
     window.addEventListener('popstate', restoreRouteFromUrl);
     document.addEventListener('DOMContentLoaded', initializeApp);
