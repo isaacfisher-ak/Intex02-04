@@ -119,10 +119,13 @@ function getClientSiteContent(siteContent) {
   if (clientContent.drafts.work) {
     clientContent.drafts.work = { featuredProjectIds: draftFeaturedProjectIds };
   }
-  ['businesses', 'accountability', 'university'].forEach((pageKey) => {
+  ['businesses', 'accountability'].forEach((pageKey) => {
     clientContent.live[pageKey] = {};
     if (clientContent.drafts[pageKey]) clientContent.drafts[pageKey] = {};
   });
+  delete clientContent.live.university;
+  delete clientContent.drafts.university;
+  delete clientContent.versionHistory.university;
   Object.keys(clientContent.versionHistory).forEach((pageKey) => {
     clientContent.versionHistory[pageKey] = clientContent.versionHistory[pageKey].map(({ ts, by, note }) => ({ ts, by, note }));
   });
@@ -567,6 +570,158 @@ app.get('/health/db', async (req, res) => {
     return res.status(503).json({ status: 'unavailable' });
   }
 });
+
+app.post('/api/public/inquiries', asyncRoute(async (req, res) => {
+  if (!db) {
+    return res.status(503).json({ error: 'Inquiry submissions are temporarily unavailable.' });
+  }
+  if (!isContentObject(req.body)) {
+    return res.status(400).json({ error: 'Inquiry data must be provided.' });
+  }
+
+  const requiredText = (value, fieldName, maxLength) => {
+    const text = nullableRequestText(value, fieldName, maxLength, false);
+    if (!text) throw errorWithStatus(`${fieldName} is required.`, 400);
+    return text;
+  };
+  const inquiryType = requiredText(req.body.inquiryType, 'Inquiry type', 40);
+  const validInquiryTypes = ['Donor', 'Funder', 'University', 'Business', 'Volunteer/Mentor', 'Other'];
+  if (!validInquiryTypes.includes(inquiryType)) {
+    throw errorWithStatus('Select a valid inquiry type.', 400);
+  }
+
+  const titleValue = nullableRequestText(req.body.title, 'Title', 20, false);
+  const validTitles = ['Dr.', 'Mr.', 'Ms.', 'Mrs.', 'Prof.'];
+  if (titleValue && titleValue !== 'None' && !validTitles.includes(titleValue)) {
+    throw errorWithStatus('Select a valid title.', 400);
+  }
+  const firstName = requiredText(req.body.firstName, 'First name', 100);
+  const lastName = requiredText(req.body.lastName, 'Last name', 100);
+  const email = requiredText(req.body.email, 'Email', 254).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw errorWithStatus('Enter a valid email address.', 400);
+  }
+  const phone = nullableRequestText(req.body.phone, 'Phone', 50, false);
+  const organizationRequired = ['Funder', 'University', 'Business'].includes(inquiryType);
+  const organization = organizationRequired
+    ? requiredText(req.body.organization, 'Organization', 200)
+    : nullableRequestText(req.body.organization, 'Organization', 200, false);
+  const role = organizationRequired
+    ? requiredText(req.body.role, 'Role', 150)
+    : nullableRequestText(req.body.role, 'Role', 150, false);
+  const university = inquiryType === 'University'
+    ? requiredText(req.body.university, 'University', 200)
+    : null;
+  const program = inquiryType === 'University'
+    ? requiredText(req.body.program, 'Program', 200)
+    : null;
+  const country = requiredText(req.body.country, 'Country', 100);
+  const validCountries = ['United States', 'Australia', 'New Zealand', 'Solomon Islands', 'United Kingdom', 'Canada', 'Other'];
+  if (!validCountries.includes(country)) {
+    throw errorWithStatus('Select a valid country.', 400);
+  }
+  const state = nullableRequestText(req.body.state, 'State / Province', 100, false);
+  const givingRange = ['Donor', 'Funder'].includes(inquiryType)
+    ? nullableRequestText(req.body.givingRange, 'Giving range', 50, false)
+    : null;
+  const sourcePage = requiredText(req.body.sourcePage, 'Source page', 200);
+  const message = requiredText(req.body.message, 'Inquiry message', 5000);
+  if (req.body.consentToBeContacted !== true) {
+    throw errorWithStatus('Consent to be contacted is required.', 400);
+  }
+  if (req.body.newsletterOptIn !== undefined && typeof req.body.newsletterOptIn !== 'boolean') {
+    throw errorWithStatus('Newsletter preference must be a boolean.', 400);
+  }
+
+  const readSelections = (value, fieldName, allowedValues) => {
+    if (!Array.isArray(value) || value.length === 0 ||
+        value.some((entry) => typeof entry !== 'string' || !allowedValues.includes(entry))) {
+      throw errorWithStatus(`Select at least one valid ${fieldName}.`, 400);
+    }
+    return [...new Set(value)];
+  };
+  const pillars = readSelections(req.body.pillars, 'pillar', ['Education', 'Basic Human Needs', 'Job Creation']);
+  const supportTypes = readSelections(req.body.supportTypes, 'support type', ['Funding', 'Student Projects', 'Mentoring', 'Expertise', 'In-Kind']);
+
+  const created = await db.transaction(async (trx) => {
+    await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?)::bigint)', [email]);
+    let submitter = await trx('submitters')
+      .whereRaw('LOWER(BTRIM(submitter_email)) = ?', [email])
+      .forUpdate()
+      .first('submitter_id');
+
+    let submitterId;
+    const submitterDetails = {
+      submitter_email: email,
+      submitter_phone: phone,
+      title: titleValue && titleValue !== 'None' ? titleValue : null,
+      submitter_first_name: firstName,
+      submitter_last_name: lastName,
+    };
+    if (submitter) {
+      submitterId = Number(submitter.submitter_id);
+      await trx('submitters').where('submitter_id', submitterId).update(submitterDetails);
+    } else {
+      [submitter] = await trx('submitters').insert(submitterDetails).returning('submitter_id');
+      submitterId = Number(submitter.submitter_id);
+    }
+
+    if (organization) {
+      const organizationDetails = {
+        submitter_id: submitterId,
+        organization,
+        role,
+        university,
+        program,
+      };
+      const organizationUpdate = { role };
+      if (inquiryType === 'University') {
+        organizationUpdate.university = university;
+        organizationUpdate.program = program;
+      }
+      await trx('submitter_organization')
+        .insert(organizationDetails)
+        .onConflict(['submitter_id', 'organization'])
+        .merge(organizationUpdate);
+    }
+
+    const [pillarRows, supportRows] = await Promise.all([
+      trx('pillars').whereIn('pillar_name', pillars).select('pillar_id', 'pillar_name'),
+      trx('support_types').whereIn('support_type_name', supportTypes).select('support_type_id', 'support_type_name'),
+    ]);
+    if (pillarRows.length !== pillars.length || supportRows.length !== supportTypes.length) {
+      throw errorWithStatus('Inquiry form options are not configured in the database. Contact the site administrator.', 503);
+    }
+
+    const [inquiry] = await trx('inquiry_info').insert({
+      submitter_id: submitterId,
+      inquiry_submitted_timestamp: new Date(),
+      source_page: sourcePage,
+      inquiry_type: inquiryType,
+      state,
+      country,
+      giving_range: givingRange,
+      inquiry_message: message,
+      newsletter_opt_in: req.body.newsletterOptIn === true,
+      consent_to_be_contacted: true,
+      crm_record_status: 'New',
+    }).returning('inquiry_id');
+    const inquiryId = Number(inquiry.inquiry_id);
+
+    await trx('inquiry_pillar').insert(pillarRows.map((row) => ({
+      inquiry_id: inquiryId,
+      pillar_id: row.pillar_id,
+    })));
+    await trx('inquiry_support').insert(supportRows.map((row) => ({
+      inquiry_id: inquiryId,
+      support_type_id: row.support_type_id,
+    })));
+
+    return { inquiryId, submitterId };
+  });
+
+  res.status(201).json(created);
+}));
 
 async function loadAccountabilityData() {
   const funding = await db('funding').count({ fundingCount: 'funding_id' }).first();
@@ -1571,7 +1726,6 @@ const pageRoutes = [
   { path: '/businesses', view: 'public/businesses', title: 'Businesses', mode: 'public', page: 'businesses' },
   { path: '/accountability', view: 'public/accountability', title: 'Accountability', mode: 'public', page: 'accountability' },
   { path: '/get-involved', view: 'public/get-involved', title: 'Get Involved', mode: 'public', page: 'involved' },
-  { path: '/university', view: 'public/university', title: 'University Project Board', mode: 'public', page: 'university' },
   { path: '/contact', view: 'public/contact', title: 'Contact', mode: 'public', page: 'contact' },
   { path: '/login', view: 'login', title: 'Staff Login', mode: 'login', page: 'login' },
   { path: '/admin/crm', view: 'admin/crm', title: 'CRM', mode: 'admin', page: 'crm' },
@@ -1582,7 +1736,6 @@ const pageRoutes = [
   { path: '/admin/site/businesses', view: 'admin/site-businesses', title: 'Edit Businesses', mode: 'admin', page: 'edit-businesses' },
   { path: '/admin/site/accountability', view: 'admin/site-accountability', title: 'Edit Accountability', mode: 'admin', page: 'edit-accountability' },
   { path: '/admin/site/get-involved', view: 'admin/site-get-involved', title: 'Edit Get Involved', mode: 'admin', page: 'edit-involved' },
-  { path: '/admin/site/university', view: 'admin/site-university', title: 'Edit University Board', mode: 'admin', page: 'edit-university' },
   { path: '/admin/site/contact', view: 'admin/site-contact', title: 'Edit Contact', mode: 'admin', page: 'edit-contact' },
   { path: '/admin/field-review', view: 'admin/field-review', title: 'Field Review', mode: 'admin', page: 'field' },
   { path: '/admin/ai-donor-updates', view: 'admin/ai-donor-updates', title: 'AI Donor Updates', mode: 'admin', page: 'ai-updates' },
@@ -1625,6 +1778,8 @@ app.use((error, req, res, next) => {
   if (req.path.startsWith('/api/')) {
     const failureMessage = req.path.startsWith('/api/admin/')
       ? req.method === 'GET' ? 'Unable to load admin project data.' : 'Unable to update admin project data.'
+      : req.path === '/api/public/inquiries'
+        ? 'Unable to submit inquiry.'
       : req.method === 'POST' && req.path.startsWith('/api/site-content/')
         ? 'Unable to save site content.'
         : 'Unable to load site data.';

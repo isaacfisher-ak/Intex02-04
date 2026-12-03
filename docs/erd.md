@@ -64,6 +64,7 @@ erDiagram
         int Submitter_ID FK
         timestamp Inquiry_Submitted_Timestamp
         text Source_Page
+        text Inquiry_Type
         text State
         text Country
         text Giving_Range
