@@ -1003,6 +1003,16 @@ app.get('/api/admin/crm', requireStaff, requireStaffRole(['Admin', 'Editor', 'Vi
   res.json(await loadAdminCrmData());
 }));
 
+app.delete('/api/admin/crm/:inquiryId', requireStaff, requireStaffRole(['Admin', 'Boss']), asyncRoute(async (req, res) => {
+  const inquiryId = positiveId(req.params.inquiryId, 'Inquiry ID');
+  const [deleted] = await db('inquiry_info')
+    .where('inquiry_id', inquiryId)
+    .del()
+    .returning('inquiry_id');
+  if (!deleted) throw errorWithStatus('Inquiry not found.', 404);
+  res.json({ inquiryId: Number(deleted.inquiry_id), deleted: true });
+}));
+
 app.patch('/api/admin/crm/:inquiryId/status', requireStaff, requireStaffRole(['Admin', 'Editor', 'Boss']), asyncRoute(async (req, res) => {
   const inquiryId = positiveId(req.params.inquiryId, 'Inquiry ID');
   const status = nullableRequestText(req.body && req.body.status, 'CRM status', 100, false);
