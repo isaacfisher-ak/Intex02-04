@@ -1,4 +1,55 @@
-﻿const CACHE='srca-staff-shell-v10',FILES=['/field/','/field/manifest.json','/field/field.css','/field/field-app.js','/field/icons/srca-logo.png','/field/icons/srca-leaf-sun-wave.png'];self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES))));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('srca-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(u.origin!==location.origin||u.pathname.startsWith('/field/api/')||e.request.method!=='GET')return;e.respondWith(caches.match(e.request).then(hit=>hit||fetch(e.request).then(res=>{if(res.ok)caches.open(CACHE).then(c=>c.put(e.request,res.clone()));return res}).catch(()=>caches.match('/field/'))))});
+﻿/*
+ * Field service worker: keeps the staff shell available offline while avoiding
+ * cached API responses and write requests, both of which could become stale or unsafe.
+ */
+const CACHE = 'srca-staff-shell-v10';
+
+// These assets form the complete shell needed to open and use the field page offline.
+const FILES = [
+  '/field/',
+  '/field/manifest.json',
+  '/field/field.css',
+  '/field/field-app.js',
+  '/field/icons/srca-logo.png',
+  '/field/icons/srca-leaf-sun-wave.png',
+];
+
+// Precache the shell during installation so an offline visit has no network dependency.
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)));
+});
+
+// Remove older SRCA caches and immediately control existing open field pages.
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(
+        keys
+          .filter((key) => key.startsWith('srca-') && key !== CACHE)
+          .map((key) => caches.delete(key)),
+      ))
+      .then(() => self.clients.claim()),
+  );
+});
+
+// GET assets use a cache-first strategy; API and mutation requests always go to the network.
+self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url);
+  if (url.origin !== location.origin ||
+      url.pathname.startsWith('/field/api/') ||
+      event.request.method !== 'GET') {
+    return;
+  }
+
+  event.respondWith(
+    caches.match(event.request).then((hit) => hit || fetch(event.request).then((response) => {
+      if (response.ok) {
+        caches.open(CACHE).then((cache) => cache.put(event.request, response.clone()));
+      }
+      return response;
+    }).catch(() => caches.match('/field/'))),
+  );
+});
 
 
 

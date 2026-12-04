@@ -1,3 +1,4 @@
+// Email delivery is optional and is initialized only when a sender is supplied.
 const { SESv2Client, SendEmailCommand } = require('@aws-sdk/client-sesv2');
 
 const fromAddress = String(process.env.CONTACT_FORM_FROM_EMAIL || '').trim();
@@ -8,6 +9,7 @@ const region = process.env.CONTACT_FORM_REGION ||
 const client = fromAddress ? new SESv2Client({ region }) : null;
 
 function isConfigured() {
+  // Validate sender format locally before constructing an SES command.
   return Boolean(client &&
     fromAddress.length <= 254 &&
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fromAddress));

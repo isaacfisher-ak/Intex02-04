@@ -1,3 +1,5 @@
+// S3 photo storage is isolated behind filename-validation helpers so database
+// routes cannot pass arbitrary object keys or file types to AWS.
 require('dotenv').config();
 
 const path = require('path');
@@ -20,6 +22,7 @@ const ALLOWED_CONTENT_TYPES = {
 let s3Client;
 
 function getPhotoBucket() {
+  // Throw a service-level error instead of allowing uploads to an empty bucket.
   const bucket = String(process.env.PHOTO_S3_BUCKET || '').trim();
   if (!bucket) {
     const error = new Error('Photo storage is not configured. Set PHOTO_S3_BUCKET.');
@@ -30,6 +33,7 @@ function getPhotoBucket() {
 }
 
 function getS3Client() {
+  // Reuse the SDK client for connection and credential efficiency.
   if (s3Client) return s3Client;
   const region = process.env.PHOTO_S3_REGION || process.env.AWS_REGION ||
     process.env.AWS_DEFAULT_REGION || process.env.COGNITO_REGION;
@@ -43,6 +47,7 @@ function getS3Client() {
 }
 
 function keyForFileName(fileName) {
+  // Cross-platform basename checks prevent path separators and traversal paths.
   const name = String(fileName || '').trim();
   if (!name || name === '.' || name === '..' || path.posix.basename(name) !== name ||
       path.win32.basename(name) !== name || !ALLOWED_CONTENT_TYPES[path.extname(name).toLowerCase()]) {
@@ -109,6 +114,8 @@ async function getPhoto(photoName) {
       contentLength: result.ContentLength,
     };
   } catch (error) {
+    // NotFound is represented as a normal missing photo, while other AWS failures
+    // continue to the route-level error handler.
     if (error.name === 'NoSuchKey' || error.name === 'NotFound' || error.$metadata?.httpStatusCode === 404) {
       return null;
     }

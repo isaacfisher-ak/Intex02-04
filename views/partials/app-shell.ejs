@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <!-- Shared public/admin shell; data is embedded as JSON to avoid a second API bootstrap call. -->
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title><%= title %></title>
@@ -11,6 +12,7 @@
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
 <body>
+  <!-- The client app reads these data attributes and JSON blocks before rendering. -->
   <div id="app" data-mode="<%= initialMode %>" data-page="<%= initialPage %>" data-field-officer-count="<%= fieldOfficerCount %>"></div>
   <script id="site-content-data" type="application/json"><%- siteContentJson %></script>
   <script id="site-projects-data" type="application/json"><%- siteProjectsJson %></script>

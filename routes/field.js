@@ -1,3 +1,4 @@
+// This router owns the offline field-entry experience and its database sync API.
 const express = require('express');
 const crypto = require('crypto');
 const db = require('../db');
@@ -6,6 +7,7 @@ const photoStorage = require('../photo-storage');
 module.exports = () => {
   const router = express.Router();
 
+  // Render the field shell; the client loads project and entry data after page load.
   router.get('/', (req, res) => {
     res.render('field/index');
   });
@@ -25,6 +27,7 @@ module.exports = () => {
 
   router.post('/api/sync', async (req, res, next) => {
     try {
+      // Normalize the staff email so case and whitespace do not affect lookup.
       const email = String(req.body?.email || '').trim().toLowerCase();
       const entry = req.body?.entry;
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -39,6 +42,7 @@ module.exports = () => {
         return res.status(400).json({ error: 'Confirm that everyone in the photos has consented.' });
       }
       const photoFiles = photos.map((photo) => {
+        // Validate and decode base64 here before either S3 or PostgreSQL sees the image.
         const match = typeof photo?.data === 'string'
           ? photo.data.match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+=*)$/)
           : null;
@@ -56,6 +60,7 @@ module.exports = () => {
         };
       });
       const staff = await db('staff').whereRaw('LOWER(BTRIM(staff_email)) = ?', [email]).first('staff_id', 'staff_role');
+      // Sync authorization is email-based because Field Officers do not use the main Cognito login.
       if (!staff || String(staff.staff_role).trim().toLowerCase() !== 'field officer') {
         return res.status(403).json({ error: 'That email is not registered as a Field Officer.' });
       }
@@ -65,6 +70,7 @@ module.exports = () => {
       const uploadedPhotoKeys = [];
       let created;
       try {
+        // Upload object storage before the transaction; database insert failure below cleans S3 keys.
         for (const photo of photoFiles) {
           uploadedPhotoKeys.push(photoStorage.keyForFileName(photo.fileName));
           await photoStorage.putPhoto(photo.fileName, photo.contents);

@@ -1,3 +1,5 @@
+-- Migration: add an inquiry-type column for CRM categorization and normalize
+-- lookup tables by inserting missing pillar/support values idempotently.
 BEGIN;
 
 ALTER TABLE "inquiry_info"

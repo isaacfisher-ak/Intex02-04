@@ -1,12 +1,15 @@
-﻿// =========================================================================
-    // 1. UTILITIES & INLINE SVG BRAND ASSETS (ZERO EXTERNAL JS)
-    // =========================================================================
+// =========================================================================
+// 1. UTILITIES & INLINE SVG BRAND ASSETS (ZERO EXTERNAL JS)
+// The helpers below keep dynamic text safe and replace external icon dependencies.
+// =========================================================================
     function esc(v) {
+      // Escape every dynamic value inserted into HTML strings to prevent template injection.
       return String(v == null ? '' : v)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;')
         .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
     function renderParagraphs(value, className = '', style = '') {
+      // Update field-officer placeholders while preserving author formatting and escaping text.
       const liveCopy = String(value == null ? '' : value)
         .replace(/~?\b[\d,]+(?:\+)?(?=\s+(?:local\s+)?(?:staff|workers|employees)\b)/gi, String(state.fieldOfficerCount));
       const paragraphs = liveCopy
@@ -17,6 +20,7 @@
       return `<div class="rendered-paragraph-group ${esc(className)}" style="${esc(style)}">${paragraphs}</div>`;
     }
     function deepClone(obj) { return JSON.parse(JSON.stringify(obj)); }
+    // JSON cloning creates independent draft/live objects without sharing nested references.
     function nowStamp() {
       const d = new Date();
       return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) + ' ' +
@@ -57,6 +61,7 @@
 
     // =========================================================================
     // 2. CENTRALIZED STATE (LIVE PUBLIC CONTENT + DRAFTS + VERSION HISTORY)
+    // Live content is displayed publicly; drafts and history remain staff-only.
     // =========================================================================
     let impactMap = null;
     const initialSiteContent = JSON.parse(document.getElementById('site-content-data').textContent);
@@ -151,11 +156,13 @@
       aiDonorSignedOff: false,
     };
 
+    // Centralized role check prevents UI controls and requests from diverging.
     function isAdminRole(role = state.auth.role) {
       return role === 'Admin' || role === 'Boss';
     }
 
     // Helper to get or initialize a page's editable draft
+    // Lazily initialize an editable draft from the published page.
     function getDraft(pageKey) {
       if (!state.drafts[pageKey]) state.drafts[pageKey] = deepClone(state.live[pageKey]);
       if (pageKey === 'work' && !Array.isArray(state.drafts.work.featuredProjectIds)) {
@@ -170,6 +177,7 @@
         .filter(Number.isSafeInteger));
       return state.projects.filter((project) => publishedIds.has(Number(project.projectId)));
     }
+    // Load project choices once and refresh on explicit CMS changes.
     async function loadProjectCatalog(forceRefresh = false) {
       if (state.projectCatalogStatus === 'loading' || (state.projectCatalogStatus === 'loaded' && !forceRefresh)) return;
       state.projectCatalogStatus = 'loading';
@@ -189,6 +197,7 @@
         if (state.mode === 'admin' && state.adminPage === 'edit-work') render();
       }
     }
+    // Revoke object URLs before clearing previews to release browser memory.
     function clearProjectPhotoPreviews() {
       Object.values(state.projectPhotoPreviews).forEach((preview) => {
         if (preview.url) URL.revokeObjectURL(preview.url);
@@ -196,6 +205,7 @@
       state.projectPhotoPreviews = {};
     }
     function sumProjectEntryMetric(entries, field) {
+      // Aggregate nullable entry values; a no-data result remains null instead of showing zero.
       const values = entries
         .map((entry) => entry[field])
         .filter((value) => value !== null && value !== undefined && value !== '');
@@ -206,6 +216,7 @@
     }
 
     function syncPublicProjectsFromWorkspace() {
+      // Convert the admin workspace model into public project objects using only published IDs.
       const publishedIds = new Set((state.live.work.featuredProjectIds || []).map(Number));
       const availableIds = new Set(state.availableProjectIds);
       state.projects = state.projectWorkspace
@@ -300,6 +311,7 @@
       }
     }
     async function requestProjectWorkspaceChange(url, method, body) {
+      // Shared fetch wrapper standardizes JSON error handling across project-management controls.
       const response = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
@@ -469,6 +481,7 @@
         showToast(`Could not update photo review: ${error.message}`, 'error');
       }
     }
+    // Page editors can save drafts; only Admin/Boss roles may publish or restore.
     function canEditSiteContent() {
       return isAdminRole() || state.auth.role === 'Editor';
     }
@@ -476,9 +489,11 @@
       return isAdminRole();
     }
     function markDraft(pageKey) {
+      // Mark only the edited page dirty and preserve independent draft values for all pages.
       state.dirtyPages[pageKey] = true;
     }
     async function requestSiteContentChange(url, body) {
+      // CMS mutations use JSON and convert server validation failures into visible errors.
       const response = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -582,6 +597,7 @@
       }
     }
 
+    // Derive public impact totals from live projects rather than demo-only constants.
     function getLiveMetrics() {
       const approved = state.fieldEntries.filter((f) => f.status === 'Approved');
       return {
@@ -655,7 +671,9 @@
       ['/login', { mode: 'login', page: 'login' }],
     ]);
 
+    // Keep browser history in sync so links and refreshes restore the selected view.
     function updateUrl(path, replace = false) {
+      // Update the address bar without a page reload and optionally replace history state.
       if (window.location.pathname === path) return;
       const method = replace ? 'replaceState' : 'pushState';
       window.history[method]({}, '', path);
@@ -665,6 +683,7 @@
     }
 
     function goPublic(page = 'home', opts = {}) {
+      // Public navigation changes state and history before rerendering the shared shell.
       if (state.mode === 'admin' && state.adminPage === 'field') clearProjectPhotoPreviews();
       if (state.mode === 'public' && state.publicPage !== page) {
         const found = PUBLIC_PAGES.find(([id]) => id === state.publicPage);
@@ -690,6 +709,7 @@
       window.scrollTo(0, 0);
     }
     function goAdmin(page = 'crm') {
+      // Admin navigation remains a client-side route only after server-session access exists.
       if (!state.auth.isLoggedIn) { openLogin(); return; }
       if (state.adminPage === 'field' && page !== 'field') clearProjectPhotoPreviews();
       if (page === 'staff' && !['Admin', 'Boss'].includes(state.auth.role)) {
@@ -752,6 +772,7 @@
     }
     let pendingAdminConfirmation = null;
     function openModal(html) {
+      // Modal content is generated from escaped values except for the app-owned markup itself.
       document.getElementById('modal-panel').innerHTML = html;
       document.getElementById('modal-backdrop').classList.add('open');
     }
@@ -792,6 +813,7 @@
       });
     }
     function showToast(msg, type = 'success') {
+      // Toasts provide brief feedback and automatically remove themselves after a timeout.
       const bg = type === 'error' ? '#DC2626' : type === 'info' ? '#1F2937' : '#0E4532';
       const el = document.createElement('div');
       el.className = 'toast';
@@ -804,6 +826,7 @@
     // =========================================================================
     // 4. PUBLIC SITE RENDERER
     // =========================================================================
+    // Public shell renders the shared navigation and active page in the single-page app.
     function renderPublicShell() {
       const p = state.publicPage;
       let body = '';
@@ -873,7 +896,9 @@
       `;
     }
 
+    // Home page combines CMS copy with live project metrics and featured cards.
     function renderPubHome() {
+      // Published CMS copy and live database metrics are combined into one public view.
       const h = state.live.home;
       const projects = getPublishedProjects();
       const pillarSummaries = h.pillarSummaries && typeof h.pillarSummaries === 'object'
@@ -1005,6 +1030,7 @@
       `;
     }
 
+    // Published About content is isolated from unpublished CMS drafts.
     function renderPubAbout() {
       const a = state.live.about;
       const founders = a.board.filter((member) => /founder/i.test(member.role || ''));
@@ -1169,7 +1195,9 @@
       `;
     }
 
+    // Work page displays only projects explicitly selected for public publication.
     function renderPubWork() {
+      // Project cards include only featured, available project IDs selected in CMS/field review.
       const projects = getPublishedProjects();
       const pillars = [...new Set(projects.map((project) => project.pillarName))];
       const activePillar = pillars.includes(state.activePillarTab) ? state.activePillarTab : pillars[0];
@@ -1187,7 +1215,9 @@
       `;
     }
 
+    // Map page places approved, consented project photos and entries on Leaflet.
     function renderPubMap() {
+      // Map rendering is limited to projects with valid GPS and public approved photo data.
       const projects = getPublishedProjects();
       const mapProjects = projects.filter((project) => project.latitude !== null && project.longitude !== null);
       const pillarColors = getImpactMapPillarColors(mapProjects);
@@ -1279,6 +1309,7 @@
       }
     }
 
+    // Static/public-business content is CMS-controlled but stored separately from project records.
     function renderPubBusinesses() {
       const projects = getPublishedProjects().filter((project) => Number(project.pillarId) === BUSINESS_PILLAR_ID);
       return `
@@ -1375,6 +1406,7 @@
       `;
     }
 
+    // Get-involved page chooses the inquiry form and available participation options.
     function renderPubInvolved() {
       const inv = state.live.involved;
       const sel = state.preselectedInquiryType;
@@ -1454,7 +1486,9 @@
       `;
     }
 
+    // Submit contact forms with browser validation and surface server-side email errors.
     async function submitContactMessage(e) {
+      // Browser-side submit is also backed by server validation and SES delivery checks.
       e.preventDefault();
       const form = e.currentTarget;
       const submitButton = form.querySelector('button[type="submit"]');
@@ -1557,6 +1591,7 @@
       `;
     }
 
+    // Submit structured donor/partner inquiry data to the public CRM endpoint.
     async function submitPublicInquiry(e) {
       e.preventDefault();
       const pillars = Array.from(document.querySelectorAll('input[name="f-pillars"]:checked')).map((c) => c.value);
@@ -1631,6 +1666,7 @@
     }
 
     function updateStaffPasswordRequirements() {
+      // Update checklist UI as the user types but rely on server validation for the actual account.
       const input = document.getElementById('new-password');
       if (!input) return;
       const requirements = getStaffPasswordRequirements(input.value);
@@ -1645,6 +1681,7 @@
       if (submitButton) submitButton.disabled = state.loginSubmitting || requirements.some((requirement) => !requirement.met);
     }
 
+    // Login UI mirrors the server's Cognito challenge policy and MFA states.
     function renderLogin() {
       const mfaInstructions = state.loginChallenge === 'SOFTWARE_TOKEN_MFA'
         ? 'Enter the six-digit code from your authenticator app.'
@@ -1717,7 +1754,9 @@
         </div>
       `;
     }
+    // First login step requests Cognito authentication with the staff email.
     async function handleLogin1(e) {
+      // Password submission may return an MFA/challenge state or a completed staff session.
       e.preventDefault();
       if (state.loginSubmitting) return;
       state.loginSubmitting = true;
@@ -1749,7 +1788,9 @@
       }
       render();
     }
+    // Challenge step completes Cognito MFA or forced password setup.
     async function handleLogin2(e) {
+      // Challenge submission changes only based on Cognito's challenge name.
       e.preventDefault();
       if (state.loginSubmitting) return;
       const newPassword = state.loginChallenge === 'NEW_PASSWORD_REQUIRED'
@@ -1811,7 +1852,9 @@
       goAdmin('crm');
     }
 
+    // Load CRM rows and staff owner choices once, with cached UI state for expansion.
     async function loadCrmRecords() {
+      // Refresh CRM rows and owner options, preserving the browser's expanded-row preferences.
       if (state.crmLoading) return;
       state.crmLoading = true;
       state.crmError = '';
@@ -1836,6 +1879,7 @@
     }
 
     async function requestCrmChange(url, method, body) {
+      // Central CRM mutation wrapper validates HTTP success and returns normalized server errors.
       const response = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
@@ -1847,6 +1891,7 @@
       return result;
     }
 
+    // Merge website staff records with Cognito account and invitation status.
     async function loadStaffUsers() {
       state.staffLoading = true;
       state.staffError = '';
@@ -1866,6 +1911,7 @@
     }
 
     async function createStaff() {
+      // Create the PostgreSQL record and Cognito account according to the selected role.
       if (state.staffSubmitting) return;
       const email = document.getElementById('staff-new-email')?.value || '';
       const name = document.getElementById('staff-new-name')?.value || '';
@@ -1893,6 +1939,7 @@
     }
 
     async function updateStaff(encodedUsername, action) {
+      // Protect Boss/Admin roles in the UI and delegate authorization to the server.
       if (state.staffSubmitting) return;
       const username = decodeURIComponent(encodedUsername);
       const user = state.staffUsers.find((item) => item.username === username);
@@ -1955,7 +2002,9 @@
       ['edit-contact', 'contact', '8. Contact & Footer'],
     ];
 
+    // Admin shell contains role-gated navigation and the active management workspace.
     function renderAdminShell() {
+      // Sidebar and content mode are role-gated; server routes remain the security authority.
       const role = state.auth.role;
       const pendingDraftCount = Object.values(state.hasDraft).filter(Boolean).length;
       const projectNeedsReviewCount = state.projectWorkspace.filter((project) => !project.availableForPublish).length;
@@ -2060,6 +2109,7 @@
     // 7. SHARED NO-CODE PAGE EDITOR TOOLBAR (DRAFT / PUBLISH / HISTORY / LIVE)
     // =========================================================================
     function renderPageEditorBar(pageKey, title, subtitle, liveRoute) {
+      // Editors save drafts; Admin/Boss controls publish or restore only after confirmation.
       const canEdit = canEditSiteContent();
       const canApprove = canApproveSiteDrafts();
       const hasDraft = !!state.hasDraft[pageKey];
@@ -2358,6 +2408,7 @@
     // =========================================================================
     // 9. ADMIN CRM (4 KPIs + INLINE AI REPLY + 2x2 ERD ACCORDION)
     // =========================================================================
+    // CRM table applies filters and renders expandable inquiry details.
     function renderAdminCRM() {
       const f = state.crmFilters;
       const uniqueOptions = (values) => [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -2798,6 +2849,7 @@
       `;
     }
 
+    // Photo-review view separates consent metadata from field-entry project data.
     function renderFieldReview() {
       if (!isAdminRole()) {
         return `
@@ -2905,6 +2957,7 @@
       `;
     }
 
+    // Staff management UI exposes account creation and role controls only to managers.
     function renderStaffManagement() {
       const isBossManager = state.auth.role === 'Boss';
       const rows = state.staffUsers.map((user) => {
@@ -2989,6 +3042,7 @@
     // =========================================================================
     // 11. MAIN RENDER LOOP
     // =========================================================================
+    // Central render dispatch updates either public or admin UI based on application state.
     function render(preserveScroll = false) {
       const root = document.getElementById('app');
       const scrollX = preserveScroll ? window.scrollX : 0;

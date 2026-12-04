@@ -1,3 +1,5 @@
+// Main application entry point.
+// Express owns public pages and APIs, while Cognito and PostgreSQL provide identity/data.
 const express = require('express');
 const { rateLimit } = require('express-rate-limit');
 const session = require('express-session');
@@ -22,6 +24,7 @@ const siteContentStore = require('./site-content-store');
 const bedrockService = require('./bedrock-service');
 const contactEmailService = require('./contact-email-service');
 
+// Create and configure the HTTP server before registering routes.
 const app = express();
 const port = process.env.PORT || 3000;
 
@@ -50,10 +53,12 @@ const contactFormRateLimit = rateLimit({
   message: { error: 'Too many contact submissions. Please try again later.' },
 });
 
+// Convert promise-based route handlers into Express's next(error) error flow.
 function asyncRoute(handler) {
   return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
 }
 
+// Build status-aware errors so the final error middleware can send the right HTTP code.
 function errorWithStatus(message, statusCode) {
   const error = new Error(message);
   error.statusCode = statusCode;
@@ -75,6 +80,7 @@ function roleIsAllowed(role, allowedRoles) {
   return allowedRoles.includes(role);
 }
 
+// Factory middleware keeps route role lists explicit and easy to audit.
 function requireStaffRole(allowedRoles) {
   return (req, res, next) => {
     if (!req.session.staff) {
@@ -116,6 +122,7 @@ function serializeForHtml(value) {
   })[character]);
 }
 
+// Remove private CMS fields and bulky history snapshots before embedding content in public HTML.
 function getClientSiteContent(siteContent, includeAdminContactSettings = false) {
   const clientContent = JSON.parse(JSON.stringify(siteContent));
   clientContent.availableProjectIds = getAvailableProjectIds(siteContent);
@@ -147,6 +154,7 @@ function getClientSiteContent(siteContent, includeAdminContactSettings = false) 
   return clientContent;
 }
 
+// PostgreSQL aggregate values may arrive as strings; validate and normalize them centrally.
 function nullableNumber(value, fieldName) {
   if (value === null || value === undefined) return null;
   const parsed = Number(value);
@@ -154,6 +162,7 @@ function nullableNumber(value, fieldName) {
   return parsed;
 }
 
+// Invalid historical coordinates are treated as missing map data, not as a total project failure.
 function parseGpsCoordinates(value, projectId) {
   if (typeof value !== 'string' || !value.trim()) return null;
   const coordinates = value.split(',').map((coordinate) => Number(coordinate.trim()));
@@ -169,6 +178,7 @@ function parseGpsCoordinates(value, projectId) {
   };
 }
 
+// Only database photo names that resolve to the controlled S3 key format become public URLs.
 function getProjectPhotoUrl(photoName, projectId, photoId) {
   if (!photoStorage.keyFromDatabaseName(photoName)) {
     console.warn(`Project ${projectId} photo ${photoId} has an invalid photo_name; it will be omitted.`);
@@ -180,6 +190,7 @@ function getProjectPhotoUrl(photoName, projectId, photoId) {
   return `/project-photos/${numericProjectId}/${numericPhotoId}`;
 }
 
+// Stream S3 objects safely and distinguish missing objects from mid-stream failures.
 function sendStoredPhoto(res, photo, cacheControl) {
   if (!photo) return res.sendStatus(404);
   res.set('Content-Type', photo.contentType);
@@ -196,6 +207,8 @@ function sendStoredPhoto(res, photo, cacheControl) {
 }
 
 async function loadSiteProjects() {
+  // One lateral latest-entry query and aggregate query per project produce the public project model.
+  // This avoids loading every entry in application code and keeps public metrics consistent.
   const result = await db.raw(`
     SELECT
       p.project_id,
@@ -289,6 +302,7 @@ async function loadSiteProjects() {
 }
 
 async function loadProjectCatalog() {
+  // A light catalog query is used by CMS selectors; full entries remain in the admin workspace.
   const rows = await db('projects as p')
     .join('pillars as pl', 'pl.pillar_id', 'p.pillar_id')
     .select('p.project_id', 'p.project_name', 'p.project_description', 'pl.pillar_id', 'pl.pillar_name')
@@ -303,6 +317,7 @@ async function loadProjectCatalog() {
 }
 
 function getPublishedProjectIds(siteContent) {
+  // De-duplicate and validate published IDs defensively because JSON can be edited or restored.
   const featuredProjectIds = siteContent.live.work.featuredProjectIds;
   return [...new Set(
     (Array.isArray(featuredProjectIds) ? featuredProjectIds : [])
@@ -312,6 +327,7 @@ function getPublishedProjectIds(siteContent) {
 }
 
 function getAvailableProjectIds(siteContent) {
+  // Availability is persisted in JSON; old content files fall back to currently published IDs.
   const availableProjectIds = Array.isArray(siteContent.availableProjectIds)
     ? siteContent.availableProjectIds
     : getPublishedProjectIds(siteContent);
@@ -323,6 +339,7 @@ function getAvailableProjectIds(siteContent) {
 }
 
 function positiveId(value, fieldName) {
+  // Reject floats, negatives, and unsafe JS numbers before they reach SQL.
   const parsed = Number(value);
   if (!Number.isSafeInteger(parsed) || parsed < 1) {
     throw errorWithStatus(`${fieldName} must be a positive integer.`, 400);
@@ -331,6 +348,7 @@ function positiveId(value, fieldName) {
 }
 
 function nullableRequestText(value, fieldName, maxLength, preserveWhitespace) {
+  // Shared text parsing prevents route-specific differences in null/whitespace handling.
   if (value === null || value === undefined || value === '') return null;
   if (typeof value !== 'string') throw errorWithStatus(`${fieldName} must be text.`, 400);
   const normalized = preserveWhitespace ? value : value.trim();
@@ -342,6 +360,7 @@ function nullableRequestText(value, fieldName, maxLength, preserveWhitespace) {
 }
 
 function isValidEmailAddress(value) {
+  // Email length and syntax are checked consistently for both public and admin flows.
   return typeof value === 'string' &&
     value.length <= 254 &&
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
@@ -524,6 +543,7 @@ async function loadAdminProjectWorkspace() {
     availableProjectIds: [...availableProjectIds].sort((a, b) => a - b),
   };
 }
+// Public photo route: release an image only for published projects with approved consent.
 app.get('/project-photos/:projectId/:photoId', asyncRoute(async (req, res) => {
   const projectId = Number(req.params.projectId);
   const photoId = Number(req.params.photoId);
@@ -549,6 +569,7 @@ app.get('/project-photos/:projectId/:photoId', asyncRoute(async (req, res) => {
   return sendStoredPhoto(res, storedPhoto, 'public, max-age=60, stale-while-revalidate=120');
 }));
 
+// Decode and inspect request paths to block direct access to sample-photo paths.
 app.use((req, res, next) => {
   let pathname = req.path;
   let fullyDecoded = false;
@@ -571,10 +592,13 @@ app.use((req, res, next) => {
   next();
 });
 const fieldRouter = require('./routes/field');
+// Serve the offline field app and its database-backed sync routes.
 app.use('/field', express.static(path.join(__dirname, 'public', 'field')));
 app.use('/field', fieldRouter());
 app.use(express.static(path.join(__dirname, 'public')));
+// Lightweight process health endpoint for deployment/load-balancer checks.
 app.get('/health', (req, res) => res.status(200).json({ status: 'ok' }));
+// Database health endpoint verifies a real SQL round trip rather than only app uptime.
 app.get('/health/db', async (req, res) => {
   if (!db) return res.status(503).json({ status: 'not_configured' });
   try {
@@ -586,6 +610,7 @@ app.get('/health/db', async (req, res) => {
   }
 });
 
+// Public contact endpoint is rate-limited to reduce spam and abuse.
 app.post('/api/public/contact-messages', contactFormRateLimit, asyncRoute(async (req, res) => {
   if (!isContentObject(req.body)) {
     return res.status(400).json({ error: 'Contact form data must be provided.' });
@@ -647,6 +672,7 @@ app.post('/api/public/contact-messages', contactFormRateLimit, asyncRoute(async 
   res.json({ message: 'Your message has been sent.' });
 }));
 
+// Public inquiry endpoint stores normalized CRM data and optional organization/support relationships.
 app.post('/api/public/inquiries', asyncRoute(async (req, res) => {
   if (!db) {
     return res.status(503).json({ error: 'Inquiry submissions are temporarily unavailable.' });
@@ -980,6 +1006,7 @@ async function loadAdminCrmData() {
   return { records, staffOptions };
 }
 
+// CRM routes are protected by staff session middleware and explicit role allowlists.
 app.get('/api/admin/crm', requireStaff, requireStaffRole(['Admin', 'Editor', 'Viewer', 'Boss']), asyncRoute(async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   res.json(await loadAdminCrmData());
@@ -1107,6 +1134,7 @@ app.patch('/api/admin/crm/:inquiryId/triage', requireStaff, requireStaffRole(['A
 }));
 
 app.post('/api/admin/crm/:inquiryId/mark-contacted', requireStaff, requireStaffRole(['Admin', 'Editor', 'Boss']), asyncRoute(async (req, res) => {
+  // Record staff action only; the site does not send email in this endpoint.
   const inquiryId = positiveId(req.params.inquiryId, 'Inquiry ID');
   const inquiry = await db('inquiry_info')
     .where('inquiry_id', inquiryId)
@@ -1122,6 +1150,7 @@ app.post('/api/admin/crm/:inquiryId/mark-contacted', requireStaff, requireStaffR
 }));
 
 app.post('/api/admin/crm/:inquiryId/draft-reply', requireStaff, requireStaffRole(['Admin', 'Editor', 'Viewer', 'Boss']), asyncRoute(async (req, res) => {
+  // AI output is a draft and is returned to an authenticated staff user for human review.
   if (!bedrockService.isEnabled()) {
     return res.status(503).json({ error: 'AI reply drafting is not enabled. Configure Amazon Bedrock first.' });
   }
@@ -1226,6 +1255,7 @@ async function loadAccountabilityData() {
   };
 }
 
+// Project catalog route supplies current projects to staff interfaces.
 app.get('/api/site-projects', requireStaff, requireStaffRole(['Admin', 'Editor', 'Viewer', 'Boss']), asyncRoute(async (req, res) => {
   const [projects, siteContent] = await Promise.all([
     loadProjectCatalog(),
@@ -1240,12 +1270,14 @@ app.get('/api/site-projects', requireStaff, requireStaffRole(['Admin', 'Editor',
   });
 }));
 
+// Project-admin route groups include fields, entries, photos, consent records, and availability.
 app.get('/api/admin/project-workspace', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   res.json(await loadAdminProjectWorkspace());
 }));
 
 app.patch('/api/admin/projects/:projectId', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
+  // Basic project edit: validate names and pillar existence before writing.
   const projectId = positiveId(req.params.projectId, 'Project ID');
   if (!isContentObject(req.body)) return res.status(400).json({ error: 'Project data must be a JSON object.' });
   const projectName = nullableRequestText(req.body.projectName, 'Project name', 200, false);
@@ -1272,6 +1304,7 @@ app.patch('/api/admin/projects/:projectId', requireStaff, requireProjectAdmin, a
 }));
 
 app.patch('/api/admin/projects/:projectId/workspace', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
+  // Full workspace save verifies the entry list has not changed while staff were editing.
   const projectId = positiveId(req.params.projectId, 'Project ID');
   if (!isContentObject(req.body)) return res.status(400).json({ error: 'Project data must be a JSON object.' });
   const projectName = nullableRequestText(req.body.projectName, 'Project name', 200, false);
@@ -1327,6 +1360,7 @@ app.patch('/api/admin/projects/:projectId/workspace', requireStaff, requireProje
 }));
 
 app.patch('/api/admin/projects/:projectId/availability', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
+  // Availability is publication eligibility, separate from the live Work page selection.
   const projectId = positiveId(req.params.projectId, 'Project ID');
   if (!isContentObject(req.body) || typeof req.body.available !== 'boolean') {
     return res.status(400).json({ error: 'Availability must be provided as a boolean.' });
@@ -1345,6 +1379,7 @@ app.patch('/api/admin/projects/:projectId/availability', requireStaff, requirePr
 }));
 
 app.patch('/api/admin/project-entries/:entryId', requireStaff, requireProjectAdmin, asyncRoute(async (req, res) => {
+  // Entry edits are normalized centrally so direct PATCH and workspace save share rules.
   const entryId = positiveId(req.params.entryId, 'Entry ID');
   const update = projectEntryInput(req.body);
   const [updated] = await db('project_entries')
@@ -1356,6 +1391,7 @@ app.patch('/api/admin/project-entries/:entryId', requireStaff, requireProjectAdm
 }));
 
 async function invalidatePhotoConsentReview(trx, photoId) {
+  // Consent changes invalidate public approval so changed metadata cannot remain implicitly trusted.
   await trx('project_photos')
     .where('photo_id', photoId)
     .update({ all_consent_recorded: false });
@@ -1483,6 +1519,7 @@ app.post('/api/admin/photos/:photoId/review', requireStaff, requireProjectAdmin,
   res.json({ photoId, reviewStatus: status });
 }));
 
+// CMS draft routes change no public content until a separate publish action succeeds.
 app.post('/api/site-content/:pageKey/draft', requireStaff, requireStaffRole(['Admin', 'Editor', 'Boss']), validatePageKey, asyncRoute(async (req, res) => {
   const { draft } = req.body || {};
   if (!isContentObject(draft)) {
@@ -1644,6 +1681,7 @@ function cognitoSecretHash(username) {
 }
 
 function requireStaff(req, res, next) {
+  // API requests receive JSON 401s; page requests redirect to login and preserve the destination.
   if (!req.session.staff) {
     if (req.path.startsWith('/api/')) return res.status(401).json({ error: 'Please sign in to continue.' });
     return res.redirect(`/login?next=${encodeURIComponent(req.originalUrl)}`);
@@ -1675,6 +1713,7 @@ function requireCognito(res) {
 }
 
 app.post('/auth/login', limitAuthAttempts, async (req, res) => {
+  // Cognito owns passwords and MFA; the server stores only a verified staff session.
   if (!requireCognito(res)) return;
   const email = String(req.body.email || '').trim().toLowerCase();
   const password = String(req.body.password || '');
@@ -1744,6 +1783,7 @@ app.post('/auth/login', limitAuthAttempts, async (req, res) => {
 });
 
 app.post('/auth/challenge', limitAuthAttempts, async (req, res) => {
+  // MFA/new-password challenges use a short-lived session challenge instead of frontend state.
   if (!requireCognito(res)) return;
   const pending = req.session.cognitoChallenge;
   const code = String(req.body.code || '').replace(/\s/g, '');
@@ -1822,6 +1862,7 @@ app.post('/auth/challenge', limitAuthAttempts, async (req, res) => {
 });
 
 async function finishCognitoLogin(req, res, authentication) {
+  // Verify the ID token cryptographically before authorizing any staff role or page.
   if (!authentication?.IdToken) return res.status(401).json({ error: 'Cognito did not complete sign-in.' });
   let verifier;
   try {
@@ -2224,6 +2265,7 @@ app.patch('/api/admin/staff/:username', requireStaff, requireStaffManager, async
 });
 
 app.use(asyncRoute(async (req, res, next) => {
+  // Load shared page data once before rendering public/admin routes.
   const [staffCountResult, siteContent, siteProjects, accountabilityData] = await Promise.all([
     db('staff').where('staff_role', 'Field Officer').count({ count: 'staff_id' }).first(),
     siteContentStore.readSiteContent(),
@@ -2244,6 +2286,7 @@ app.use(asyncRoute(async (req, res, next) => {
 }));
 
 const pageRoutes = [
+  // Route table keeps public, login, and role-gated views in one declarative map.
   { path: '/', view: 'index', title: 'Home', mode: 'public', page: 'home' },
   { path: '/about', view: 'public/about', title: 'About', mode: 'public', page: 'about' },
   { path: '/work', view: 'public/work', title: 'Our Work', mode: 'public', page: 'work' },
@@ -2268,6 +2311,7 @@ const pageRoutes = [
 ];
 
 pageRoutes.forEach(({ path: routePath, view, title, mode, page, staffManagerOnly }) => {
+  // Filter embedded projects and accountability allocations against publication/availability flags.
   app.get(routePath, ...(mode === 'admin' ? [requireStaff, ...(staffManagerOnly ? [requireStaffManager] : [])] : []), (req, res) => {
     const featuredProjectIds = res.locals.siteContent.live.work.featuredProjectIds;
     const availableProjectIds = new Set(getAvailableProjectIds(res.locals.siteContent));
@@ -2298,6 +2342,7 @@ pageRoutes.forEach(({ path: routePath, view, title, mode, page, staffManagerOnly
 app.get('/admin/photo-review', (req, res) => res.redirect('/admin/field-review'));
 
 app.use((error, req, res, next) => {
+  // Convert internal errors into consistent API JSON or a safe non-API page response.
   const statusCode = Number.isInteger(error.statusCode) ? error.statusCode : 500;
   console.error(`Request failed for ${req.method} ${req.path}:`, error.message);
   if (req.path.startsWith('/api/') || req.path.startsWith('/field/api/')) {
