@@ -18,7 +18,7 @@ const FILES = [
 
 // Precache the shell during installation so an offline visit has no network dependency.
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)));
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)).then(() => self.skipWaiting()));
 });
 
 // Remove older SRCA caches and immediately control existing open field pages.

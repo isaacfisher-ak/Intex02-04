@@ -8,3 +8,17 @@
 .login-logo{width:144px;height:auto;aspect-ratio:1464/1112;object-fit:contain;border-radius:13px}.app-header>img{width:62px;height:auto;aspect-ratio:1464/1112;object-fit:contain;border-radius:7px}@media(max-height:700px){.login-logo{width:clamp(110px,18vh,130px);height:auto}}@media(max-height:520px){.login-logo{width:88px;height:auto}}@media(max-width:620px){.app-header>img{width:54px;height:auto}}
 
 .sync-card{margin-top:24px}.sync-email-label{display:grid;gap:6px;font-size:.85rem;font-weight:700}.sync-email-label em{font-style:normal;text-transform:uppercase;font-size:.61rem;letter-spacing:.08em;color:#538260;margin-left:4px}.sync-email-label input{width:100%;min-height:50px;padding:12px 13px;border:1px solid #ccd9d0;border-radius:9px;background:#fff;color:var(--ink);font-size:.95rem}.sync-button{width:100%;min-height:60px;margin-top:10px;justify-content:center;font-size:1rem}.sync-message{min-height:1.2em;margin:12px 0 0;color:#4e805a;font-size:.82rem}.sync-button:disabled{opacity:.65;cursor:wait}
+
+@media(max-width:620px){
+  html,body{max-width:100%;overflow-x:hidden}
+  .app-shell,.form-view,.content,.form-card,.recent-list{min-width:0;max-width:100%}
+  .page-heading{flex-wrap:wrap}
+  .location-row{flex-wrap:wrap}
+  .location-status{flex:1 1 180px;min-width:0}
+  .upload-box{min-width:0;max-width:100%;overflow:hidden}
+  .upload-box input{box-sizing:border-box;flex:1 1 100%;width:calc(100% - 48px);max-width:calc(100% - 48px);min-width:0;margin:0 0 0 48px}
+  .consent-title{flex-wrap:wrap}
+  .consent-check{min-width:0;white-space:normal;align-items:flex-start}
+  .consent-check input{flex:0 0 18px;margin-top:2px}
+  .recent-copy{min-width:0}
+}
