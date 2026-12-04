@@ -8,13 +8,13 @@
   "theme_color": "#07392f",
   "icons": [
     {
-      "src": "/field/icons/srca-field-192.png",
+      "src": "/field/icons/srca-field-mark-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/field/icons/srca-field-512.png",
+      "src": "/field/icons/srca-field-mark-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"

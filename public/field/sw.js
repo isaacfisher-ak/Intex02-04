@@ -2,7 +2,7 @@
  * Field service worker: keeps the staff shell available offline while avoiding
  * cached API responses and write requests, both of which could become stale or unsafe.
  */
-const CACHE = 'srca-staff-shell-v10';
+const CACHE = 'srca-staff-shell-v11';
 
 // These assets form the complete shell needed to open and use the field page offline.
 const FILES = [
@@ -12,6 +12,8 @@ const FILES = [
   '/field/field-app.js',
   '/field/icons/srca-logo.png',
   '/field/icons/srca-leaf-sun-wave.png',
+  '/field/icons/srca-field-mark-192.png',
+  '/field/icons/srca-field-mark-512.png',
 ];
 
 // Precache the shell during installation so an offline visit has no network dependency.
